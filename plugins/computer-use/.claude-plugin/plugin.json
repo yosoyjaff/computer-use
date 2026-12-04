@@ -1,7 +1,7 @@
 {
   "name": "computer-use",
-  "version": "0.2.0",
-  "description": "Operate real desktop apps on macOS and Linux through accessibility, screenshots and input.",
+  "version": "0.3.0",
+  "description": "Operate real desktop apps on macOS, Linux and Windows through accessibility, screenshots and input.",
   "author": {
     "name": "yosoyjaff"
   },
@@ -9,12 +9,13 @@
   "repository": "https://github.com/yosoyjaff/computer-use",
   "license": "MIT",
   "keywords": [
+    "accessibility",
     "computer-use",
-    "mcp",
-    "macos",
-    "linux",
     "desktop-control",
-    "accessibility"
+    "linux",
+    "macos",
+    "mcp",
+    "windows"
   ],
   "mcpServers": {
     "computer-use": {

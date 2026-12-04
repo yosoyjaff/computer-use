@@ -58,7 +58,7 @@ flowchart LR
 
 ## Quick start
 
-### Claude Code plugin (macOS and Linux)
+### Claude Code plugin (macOS, Linux and Windows)
 
 No clone needed. Inside Claude Code:
 
@@ -86,7 +86,7 @@ Restart Claude Code and check that `computer-use` shows up in `/mcp`. On first u
 |---|---|---|
 | macOS 13+ | ✅ | Universal binary (Apple silicon and Intel). Grant Accessibility and Screen Recording when asked. |
 | Linux (GNOME Wayland, X11) | ✅ | amd64 and arm64. Needs `gstreamer1-plugin-pipewire` for silent screenshots and `wl-clipboard` or `xclip` for pasting text. |
-| Windows 10/11 | 🚧 | Backend in progress; not in the plugin yet. |
+| Windows 10/11 | ✅ | amd64 and arm64, UI Automation. Classic Win32 apps take background input; UWP, Chromium and Electron apps may need `delivery: "direct"`. |
 
 Update with `/plugin update computer-use@computer-use`; uninstall with `/plugin uninstall computer-use@computer-use`.
 
