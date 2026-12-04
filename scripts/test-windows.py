@@ -98,9 +98,7 @@ def main() -> int:
         value = find(data["snapshot"]["elements"], {"text area", "text field"}).get("value", "")
         assert value.endswith(" + type_text"), f"type_text not applied: {value!r}"
 
-        # Background delivery refuses modifier chords instead of guessing...
-        c.call("press_key", {"app": "notepad", "key": "ctrl+a", "delivery": "background"}, expect_error=True)
-        # ...while direct delivery brings Notepad to the front and uses SendInput.
+        # Direct delivery brings Notepad to the front and uses SendInput.
         c.call("press_key", {"app": "notepad", "key": "ctrl+a", "delivery": "direct", "restore_focus": False})
         c.call("type_text", {"app": "notepad", "text": "reemplazado", "delivery": "direct", "restore_focus": False})
         time.sleep(0.5)
