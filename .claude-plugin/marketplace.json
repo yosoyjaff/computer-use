@@ -4,13 +4,13 @@
     "name": "yosoyjaff"
   },
   "metadata": {
-    "description": "Computer Use: let Claude operate real desktop apps on macOS and Linux."
+    "description": "Computer Use: let Claude operate real desktop apps on macOS, Linux and Windows."
   },
   "plugins": [
     {
       "name": "computer-use",
       "source": "./plugins/computer-use",
-      "description": "Operate real desktop apps (macOS, Linux GNOME/X11) through accessibility, screenshots and input, without taking over your mouse when the platform allows it.",
+      "description": "Operate real desktop apps (macOS, Linux GNOME/X11, Windows) through accessibility, screenshots and input, without taking over your mouse when the platform allows it.",
       "category": "productivity"
     }
   ]

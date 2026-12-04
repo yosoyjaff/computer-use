@@ -46,6 +46,15 @@ jobs:
       - name: Drive Notepad
         shell: bash
         run: COMPUTER_USE_BIN=./computer-use.exe python scripts/test-windows.py
+      - name: Plugin launcher resolves the .cmd
+        shell: pwsh
+        env:
+          COMPUTER_USE_BIN: ${{ github.workspace }}\computer-use.exe
+        run: |
+          $init = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}'
+          $out = $init | cmd /c "plugins\computer-use\scripts\computer-use-mcp"
+          $out
+          if ("$out" -notmatch '"serverInfo"') { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

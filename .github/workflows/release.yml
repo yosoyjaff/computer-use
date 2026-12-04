@@ -41,6 +41,33 @@ jobs:
           name: linux-${{ matrix.arch }}
           path: computer-use-linux-*
 
+  windows:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+      - name: Build
+        working-directory: go
+        env:
+          CGO_ENABLED: "0"
+          GOOS: windows
+          GOARCH: ${{ matrix.arch }}
+        run: go build -trimpath -ldflags "-s -w -X github.com/yosoyjaff/computer-use/go/internal/core.Version=${GITHUB_REF_NAME#v}" -o ../dist/computer-use.exe ./cmd/computer-use
+      - name: Package
+        run: |
+          asset=computer-use-windows-${{ matrix.arch }}.zip
+          (cd dist && zip -q "../$asset" computer-use.exe)
+          sha256sum "$asset" > "$asset.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: computer-use-windows-*
+
   macos:
     runs-on: macos-15
     steps:
@@ -69,7 +96,7 @@ jobs:
           path: computer-use-darwin-*
 
   release:
-    needs: [linux, macos]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
