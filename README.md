@@ -60,11 +60,35 @@ flowchart LR
 
 ### Claude Code plugin (macOS and Linux)
 
+No clone needed. Inside Claude Code:
+
 ```
 /plugin install computer-use --marketplace yosoyjaff/computer-use
 ```
 
-The plugin downloads the prebuilt binary for your system on first use. On Linux (GNOME Wayland or X11) it needs `gstreamer1-plugin-pipewire` for silent screenshots and `wl-clipboard` or `xclip` for pasting text.
+On older Claude Code versions, add the marketplace first:
+
+```
+/plugin marketplace add yosoyjaff/computer-use
+/plugin install computer-use@computer-use
+```
+
+Or from a terminal:
+
+```bash
+claude plugin marketplace add yosoyjaff/computer-use
+claude plugin install computer-use@computer-use
+```
+
+Restart Claude Code and check that `computer-use` shows up in `/mcp`. On first use the plugin downloads the binary for your OS and CPU from the [latest release](https://github.com/yosoyjaff/computer-use/releases), verifies its SHA-256 and caches it.
+
+| Platform | Status | Notes |
+|---|---|---|
+| macOS 13+ | ✅ | Universal binary (Apple silicon and Intel). Grant Accessibility and Screen Recording when asked. |
+| Linux (GNOME Wayland, X11) | ✅ | amd64 and arm64. Needs `gstreamer1-plugin-pipewire` for silent screenshots and `wl-clipboard` or `xclip` for pasting text. |
+| Windows 10/11 | 🚧 | Backend in progress; not in the plugin yet. |
+
+Update with `/plugin update computer-use@computer-use`; uninstall with `/plugin uninstall computer-use@computer-use`.
 
 ### From source
 
