@@ -1,0 +1,44 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+      - name: Vet and build
+        working-directory: go
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go build ./...
+          GOARCH=arm64 go build ./...
+      - name: MCP smoke
+        run: |
+          (cd go && go build -o /tmp/computer-use ./cmd/computer-use)
+          COMPUTER_USE_BIN=/tmp/computer-use python3 scripts/smoke-mcp.py
+      - name: Validate plugin
+        run: |
+          python3 -c "import json; [json.load(open(p)) for p in ['.claude-plugin/marketplace.json', 'plugins/computer-use/.claude-plugin/plugin.json']]"
+
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: swift build
+
+      - name: MCP smoke
+        run: python3 scripts/smoke-mcp.py
+
+      - name: Build release
+        run: swift build -c release

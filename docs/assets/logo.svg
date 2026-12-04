@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">Computer Use</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1E293B"/>
+      <stop offset="1" stop-color="#0B1120"/>
+    </linearGradient>
+    <linearGradient id="cursor" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#38BDF8"/>
+      <stop offset="1" stop-color="#818CF8"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#60A5FA" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#60A5FA" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- App tile -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+
+  <!-- Window -->
+  <rect x="84" y="112" width="300" height="230" rx="26" fill="#0F172A" stroke="#334155" stroke-width="8"/>
+  <line x1="88" y1="164" x2="380" y2="164" stroke="#334155" stroke-width="6"/>
+  <circle cx="118" cy="139" r="9" fill="#F87171"/>
+  <circle cx="146" cy="139" r="9" fill="#FBBF24"/>
+  <circle cx="174" cy="139" r="9" fill="#34D399"/>
+  <rect x="116" y="196" width="160" height="16" rx="8" fill="#334155"/>
+  <rect x="116" y="230" width="210" height="16" rx="8" fill="#273449"/>
+  <rect x="116" y="264" width="120" height="16" rx="8" fill="#273449"/>
+
+  <!-- Your cursor (stays put) -->
+  <path transform="translate(150 290) scale(2.2)" d="M0 0 L0 34 L9 26 L15 40 L21 37 L15 24 L27 24 Z"
+        fill="none" stroke="#94A3B8" stroke-width="3" stroke-linejoin="round" opacity="0.7"/>
+
+  <!-- Agent cursor (background lane) -->
+  <circle cx="330" cy="330" r="120" fill="url(#glow)"/>
+  <path transform="translate(272 236) scale(4.6)" d="M0 0 L0 34 L9 26 L15 40 L21 37 L15 24 L27 24 Z"
+        fill="url(#cursor)" stroke="#0B1120" stroke-width="2.2" stroke-linejoin="round"/>
+</svg>

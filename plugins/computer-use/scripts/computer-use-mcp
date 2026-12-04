@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Starts the Computer Use MCP server. On first run it downloads the binary for
+# this OS and CPU from the GitHub release matching the plugin version, checks
+# its SHA-256 and caches it. stdout belongs to MCP: messages go to stderr.
+set -euo pipefail
+
+say() { echo "computer-use: $*" >&2; }
+
+if [ -n "${COMPUTER_USE_BIN:-}" ]; then
+  exec "$COMPUTER_USE_BIN" "$@"
+fi
+
+root="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+version="$(grep -m1 '"version"' "$root/.claude-plugin/plugin.json" | sed -E 's/.*"version": *"([^"]+)".*/\1/')"
+repo="${COMPUTER_USE_REPO:-yosoyjaff/computer-use}"
+
+case "$(uname -s)" in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) say "unsupported OS $(uname -s)"; exit 1 ;;
+esac
+case "$(uname -m)" in
+  x86_64 | amd64) arch=amd64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) say "unsupported CPU $(uname -m)"; exit 1 ;;
+esac
+[ "$os" = darwin ] && arch=universal
+
+cache="${CLAUDE_PLUGIN_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/computer-use}/$version"
+bin="$cache/computer-use"
+
+if [ ! -x "$bin" ]; then
+  asset="computer-use-$os-$arch.tar.gz"
+  base="${COMPUTER_USE_RELEASE_BASE:-https://github.com/$repo/releases/download}"
+  url="$base/v$version/$asset"
+  tmp="$(mktemp -d)"
+  say "downloading $asset (v$version)"
+  if ! curl -fsSL --retry 2 "$url" -o "$tmp/$asset" || ! curl -fsSL --retry 2 "$url.sha256" -o "$tmp/$asset.sha256"; then
+    rm -rf "$tmp"
+    say "download failed: $url"
+    exit 1
+  fi
+  want="$(cut -d' ' -f1 < "$tmp/$asset.sha256")"
+  if command -v sha256sum >/dev/null; then
+    got="$(sha256sum "$tmp/$asset" | cut -d' ' -f1)"
+  else
+    got="$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)"
+  fi
+  if [ "$want" != "$got" ]; then
+    rm -rf "$tmp"
+    say "checksum mismatch for $asset"
+    exit 1
+  fi
+  mkdir -p "$cache"
+  tar -xzf "$tmp/$asset" -C "$cache"
+  rm -rf "$tmp"
+  chmod +x "$cache"/computer-use*
+fi
+
+exec "$bin" "$@"

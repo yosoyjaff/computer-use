@@ -1,0 +1,33 @@
+{
+  "name": "computer-use",
+  "version": "0.2.0",
+  "description": "Operate real desktop apps on macOS and Linux through accessibility, screenshots and input.",
+  "author": {
+    "name": "yosoyjaff"
+  },
+  "homepage": "https://github.com/yosoyjaff/computer-use",
+  "repository": "https://github.com/yosoyjaff/computer-use",
+  "license": "MIT",
+  "keywords": [
+    "computer-use",
+    "mcp",
+    "macos",
+    "linux",
+    "desktop-control",
+    "accessibility"
+  ],
+  "mcpServers": {
+    "computer-use": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/computer-use-mcp",
+      "args": []
+    }
+  },
+  "icon": "./.claude-plugin/icon.png",
+  "network": {
+    "hosts": [
+      "github.com",
+      "objects.githubusercontent.com",
+      "release-assets.githubusercontent.com"
+    ]
+  }
+}

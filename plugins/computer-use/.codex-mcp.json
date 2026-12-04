@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "computer-use": {
+      "command": "../../.build/debug/computer-use",
+      "args": [],
+      "cwd": "."
+    }
+  }
+}

@@ -1,0 +1,299 @@
+[
+  {
+    "name": "get_app_state",
+    "description": "Get a full snapshot of an app's UI state: the complete Accessibility tree with numbered element indices, plus a screenshot and app guidance hints. This must be called before click, press_key, type_text, scroll, or set_value. The app parameter accepts a name (Firefox), app ID (org.mozilla.firefox, notepad), or PID (1234).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {"type": "string", "description": "App name, app identifier, or PID."}
+      },
+      "required": ["app"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "acquire_desktop",
+    "description": "Acquire a Computer Use desktop session. Shared mode is advisory; exclusive mode blocks if another Computer Use process already owns the desktop. Optionally focuses an app before capturing the session baseline.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "mode": {"type": "string", "description": "Desktop session mode: shared or exclusive. Defaults to shared."},
+        "action_budget": {"type": "integer", "description": "Optional max number of mutating actions before the session must be reacquired."},
+        "app": {"type": "string", "description": "Optional app name, app identifier, or PID to activate before acquiring the session."}
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "desktop_status",
+    "description": "Return the current Computer Use desktop session state, including interruption detection and cross-process lock status.",
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+  },
+  {
+    "name": "release_desktop",
+    "description": "Release the active Computer Use desktop session and its cross-process desktop lock.",
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+  },
+  {
+    "name": "get_virtual_cursor",
+    "description": "Return the virtual cursor configuration, buffered screenshot-overlay state, and live desktop overlay runtime status.",
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+  },
+  {
+    "name": "set_virtual_cursor",
+    "description": "Configure the virtual cursor overlay mode. Presets can switch between a Codex-like demo cursor and a debug trail profile; explicit fields override the preset.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "preset": {"type": "string", "description": "Optional preset: codexDemo for the default live arrow experience, or debugTrace for a visible diagnostic trail."},
+        "mode": {"type": "string", "description": "Virtual cursor mode: off, screenshotOverlay, desktopOverlay, or hybrid."},
+        "style": {"type": "string", "description": "Virtual cursor style: ghostArrow (Codex-like default), secondCursor, or crosshair."},
+        "show_trail": {"type": "boolean", "description": "Whether to render historical trail marks on screenshot overlays. Desktop live overlay stays trail-free."},
+        "trail_limit": {"type": "integer", "description": "How many recent marks to keep in screenshot overlays."},
+        "max_age_seconds": {"type": "number", "description": "Maximum age of retained marks before they expire."},
+        "clear": {"type": "boolean", "description": "Clear the buffered interaction trail after applying config changes."}
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "press_key",
+    "description": "Send a keyboard shortcut or key press to a target app. Supports modifiers: super/cmd/win, ctrl, alt/option, shift. Examples: ctrl+f, ctrl+shift+a, Up, Return, Tab, Page_Up, Escape. delivery=background posts directly to the target app when the platform allows it; delivery=direct temporarily activates the app first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {"type": "string", "description": "App name, app identifier, or PID."},
+        "key": {"type": "string", "description": "Key specification like ctrl+f, Up, Return, Tab."},
+        "delivery": {"type": "string", "description": "Interaction delivery mode: background or direct. Defaults to background."},
+        "restore_focus": {"type": "boolean", "description": "When delivery=direct, restore the previously frontmost app after sending the key. Defaults to true for direct delivery."}
+      },
+      "required": ["app", "key"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "doctor",
+    "description": "Report permission status and basic Computer Use environment details.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "prompt": {"type": "boolean", "description": "Prompt for missing Accessibility and Screen Recording permissions."}
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_apps",
+    "description": "List running apps that Computer Use can potentially target.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "includeBackground": {"type": "boolean", "description": "Include background-only apps and agents."}
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "click",
+    "description": "Click on a UI element or coordinate. Use element_index from a get_app_state snapshot, or provide x/y coordinates. Supports optional mouse_button (left/right/middle) and click_count. The app parameter accepts name, app identifier, or PID.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {"type": "string", "description": "App name, app identifier, or PID."},
+        "element_index": {"type": "integer", "description": "Element index from the most recent get_app_state snapshot."},
+        "x": {"type": "number", "description": "Global screen X coordinate (used when element_index is not provided)."},
+        "y": {"type": "number", "description": "Global screen Y coordinate (used when element_index is not provided)."},
+        "click_count": {"type": "integer", "description": "Number of clicks to perform; defaults to 1."},
+        "mouse_button": {"type": "string", "description": "Mouse button to use: left, right, or middle. Defaults to left."},
+        "pid": {"type": "integer", "description": "Legacy: process identifier. Prefer using app instead."}
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "scroll",
+    "description": "Scroll within a target app. Provide direction (up/down/left/right) and optionally amount or pages.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {"type": "string", "description": "App name, app identifier, or PID."},
+        "direction": {"type": "string", "description": "Scroll direction: up, down, left, or right."},
+        "amount": {"type": "integer", "description": "Number of line-sized scroll steps; defaults to 3."},
+        "pages": {"type": "integer", "description": "Number of pages to scroll (overrides amount, 1 page = 12 lines)."},
+        "element_index": {"type": "integer", "description": "Element index to scroll within (uses element center as scroll target)."},
+        "x": {"type": "number", "description": "Optional global screen X coordinate for scroll target."},
+        "y": {"type": "number", "description": "Optional global screen Y coordinate for scroll target."},
+        "pid": {"type": "integer", "description": "Legacy: process identifier. Prefer using app instead."}
+      },
+      "required": ["direction"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_windows",
+    "description": "List captureable windows discovered through the platform window APIs.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pid": {"type": "integer", "description": "Optional process identifier to filter windows."},
+        "prompt": {"type": "boolean", "description": "Prompt for Screen Recording permission before listing windows."}
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "capture_window",
+    "description": "Capture a PNG image of a target window via the platform window capture backend.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pid": {"type": "integer", "description": "Target process identifier."},
+        "windowId": {"type": "integer", "description": "Optional specific window identifier to capture."},
+        "scale": {"type": "number", "description": "Optional output scale multiplier; defaults to 1.0."},
+        "prompt": {"type": "boolean", "description": "Prompt for Screen Recording permission if needed."}
+      },
+      "required": ["pid"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "type_text",
+    "description": "Inject text into a target app process. strategy=auto chooses between accessibility text insertion, unicode key events and clipboard paste; delivery=direct temporarily activates the app first when focus is unreliable.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {"type": "string", "description": "App name, app identifier, or PID."},
+        "pid": {"type": "integer", "description": "Legacy: target process identifier."},
+        "text": {"type": "string", "description": "Text to inject into the target process."},
+        "strategy": {"type": "string", "description": "Text injection strategy: auto, unicodeEvent, or pasteboard."},
+        "delivery": {"type": "string", "description": "Interaction delivery mode: background or direct. Defaults to background."},
+        "restore_focus": {"type": "boolean", "description": "When delivery=direct, restore the previously frontmost app after typing. Defaults to true for direct delivery."}
+      },
+      "required": ["text"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "set_value",
+    "description": "Set the value of a UI element (AXValue on macOS, AT-SPI EditableText/Value on Linux, UI Automation Value on Windows). Prefer app + element_index from get_app_state; legacy pid + windowIndex + path is also supported.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {"type": "string", "description": "App name, app identifier, or PID."},
+        "element_index": {"type": "integer", "description": "Element index from the most recent get_app_state snapshot."},
+        "pid": {"type": "integer", "description": "Legacy: target process identifier."},
+        "windowIndex": {"type": "integer", "description": "Legacy: window index returned by find_ui_element."},
+        "path": {"type": "array", "items": {"type": "integer"}, "description": "Legacy: child-index path returned by find_ui_element. Use [] or omit to target the window root."},
+        "value": {"type": ["string", "number", "boolean"], "description": "New value for the target element."}
+      },
+      "required": ["value"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "find_ui_element",
+    "description": "Search an app's Accessibility tree and return matching UI elements with a reusable windowIndex/path locator.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pid": {"type": "integer", "description": "Target process identifier."},
+        "role": {"type": "string", "description": "Optional role filter such as button or text field."},
+        "text": {"type": "string", "description": "Optional case-insensitive substring filter across title, value, description, and identifier."},
+        "title": {"type": "string", "description": "Optional case-insensitive substring filter against the title."},
+        "value": {"type": "string", "description": "Optional case-insensitive substring filter against the value."},
+        "description": {"type": "string", "description": "Optional case-insensitive substring filter against the description."},
+        "maxResults": {"type": "integer", "description": "Maximum number of matches to return; defaults to 10."},
+        "allWindows": {"type": "boolean", "description": "Search every window instead of only the focused window."}
+      },
+      "required": ["pid"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "stop",
+    "description": "Signal Computer Use to stop any pending work. Current alpha implementation acknowledges the signal; future versions will interrupt long-running action sequences.",
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+  },
+  {
+    "name": "get_allowlist",
+    "description": "Return the current app allowlist configuration.",
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+  },
+  {
+    "name": "set_allowlist",
+    "description": "Update the app allowlist. In allowlistOnly mode, only apps whose app identifier is in allowedBundleIDs can be targeted. In allowAll mode (the default), all apps are allowed unless explicitly denied.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "mode": {"type": "string", "description": "Allowlist mode: allowAll or allowlistOnly."},
+        "allowedBundleIDs": {"type": "array", "items": {"type": "string"}, "description": "App identifiers that are explicitly allowed (used in allowlistOnly mode)."},
+        "deniedBundleIDs": {"type": "array", "items": {"type": "string"}, "description": "App identifiers that are explicitly denied (checked in both modes)."},
+        "persist": {"type": "boolean", "description": "Write the config to disk so it persists across restarts. Defaults to false."}
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "perform_action",
+    "description": "Perform a specific accessibility action (from the Secondary Actions list) on an element by index from the latest get_app_state snapshot.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {"type": "string", "description": "App name, app identifier, or PID."},
+        "element_index": {"type": "integer", "description": "Element index from the most recent get_app_state snapshot."},
+        "action": {"type": "string", "description": "Action name as listed in Secondary Actions, e.g. Show Menu, Expand Or Contract, AXShowMenu, AXIncrement."}
+      },
+      "required": ["app", "element_index", "action"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "perform_secondary_action",
+    "description": "Invoke a secondary accessibility action exposed by an element from the latest get_app_state snapshot.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {"type": "string", "description": "App name, app identifier, or PID."},
+        "element_index": {"type": "integer", "description": "Element index from the most recent get_app_state snapshot."},
+        "action": {"type": "string", "description": "Action name as listed in Secondary Actions, e.g. Show Menu, Expand Or Contract, AXShowMenu, AXIncrement."}
+      },
+      "required": ["app", "element_index", "action"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "drag",
+    "description": "Perform a mouse drag from one coordinate to another on a target app.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {"type": "string", "description": "App name, app identifier, or PID."},
+        "fromX": {"type": "number", "description": "Start X coordinate (global screen)."},
+        "fromY": {"type": "number", "description": "Start Y coordinate (global screen)."},
+        "toX": {"type": "number", "description": "End X coordinate (global screen)."},
+        "toY": {"type": "number", "description": "End Y coordinate (global screen)."},
+        "from_x": {"type": "number", "description": "Start X coordinate (global screen)."},
+        "from_y": {"type": "number", "description": "Start Y coordinate (global screen)."},
+        "to_x": {"type": "number", "description": "End X coordinate (global screen)."},
+        "to_y": {"type": "number", "description": "End Y coordinate (global screen)."}
+      },
+      "required": ["app"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "press_element",
+    "description": "Perform the primary accessibility action (AXPress, AT-SPI click, UI Automation Invoke) or another supported action on a previously located UI element.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pid": {"type": "integer", "description": "Target process identifier."},
+        "windowIndex": {"type": "integer", "description": "Window index returned by find_ui_element."},
+        "path": {"type": "array", "items": {"type": "integer"}, "description": "Child-index path returned by find_ui_element. Use [] or omit to target the window root."},
+        "action": {"type": "string", "description": "Optional action name such as AXPress or click."}
+      },
+      "required": ["pid", "windowIndex"],
+      "additionalProperties": false
+    }
+  }
+]

@@ -1,0 +1,81 @@
+name: Release
+
+# Push a tag vX.Y.Z from main (matching plugins/computer-use/.claude-plugin/plugin.json)
+# to build the binaries the plugin launcher downloads.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+      - name: Check tag matches plugin version
+        run: |
+          v=$(grep -m1 '"version"' plugins/computer-use/.claude-plugin/plugin.json | sed -E 's/.*"([^"]+)",?$/\1/')
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != plugin v$v"; exit 1; }
+      - name: Build
+        working-directory: go
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: ${{ matrix.arch }}
+        run: go build -trimpath -ldflags "-s -w -X github.com/yosoyjaff/computer-use/go/internal/core.Version=${GITHUB_REF_NAME#v}" -o ../dist/computer-use ./cmd/computer-use
+      - name: Package
+        run: |
+          asset=computer-use-linux-${{ matrix.arch }}.tar.gz
+          tar -czf "$asset" -C dist computer-use
+          sha256sum "$asset" > "$asset.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: computer-use-linux-*
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      # One arch per build: passing both --arch flags switches SwiftPM to the
+      # Xcode build system, which rejects the overlay helper's @main.
+      - name: Build universal binary
+        run: |
+          swift build -c release --arch arm64
+          swift build -c release --arch x86_64
+          mkdir -p dist
+          for b in computer-use computer-use-overlay-helper; do
+            lipo -create -output "dist/$b" \
+              ".build/arm64-apple-macosx/release/$b" ".build/x86_64-apple-macosx/release/$b"
+          done
+          lipo -info dist/computer-use
+      - name: Package
+        run: |
+          out=dist
+          asset=computer-use-darwin-universal.tar.gz
+          tar -czf "$asset" -C "$out" computer-use computer-use-overlay-helper
+          shasum -a 256 "$asset" > "$asset.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: darwin
+          path: computer-use-darwin-*
+
+  release:
+    needs: [linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes computer-use-*
