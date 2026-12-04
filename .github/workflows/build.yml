@@ -19,6 +19,7 @@ jobs:
         run: |
           test -z "$(gofmt -l .)"
           go vet ./...
+          GOOS=windows go vet ./...
           go build ./...
           GOARCH=arm64 go build ./...
       - name: MCP smoke
@@ -28,6 +29,28 @@ jobs:
       - name: Validate plugin
         run: |
           python3 -c "import json; [json.load(open(p)) for p in ['.claude-plugin/marketplace.json', 'plugins/computer-use/.claude-plugin/plugin.json']]"
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+      - name: Build
+        working-directory: go
+        run: go build -o ../computer-use.exe ./cmd/computer-use
+      - name: MCP smoke
+        shell: bash
+        run: COMPUTER_USE_BIN=./computer-use.exe python scripts/smoke-mcp.py
+      - name: Drive Notepad
+        shell: bash
+        run: COMPUTER_USE_BIN=./computer-use.exe python scripts/test-windows.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: test-results/windows
 
   build:
     runs-on: macos-15
