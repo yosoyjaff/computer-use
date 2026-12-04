@@ -302,6 +302,19 @@ func (b *Backend) Activate(pid int32) error {
 	return core.Errf("Could not bring PID=%d to the front. Keys and coordinate clicks would go to another window, so they were not sent; bring the app to the front, or use element_index actions.", pid)
 }
 
+// frontForPointer brings the app to the front for pointer input: click, scroll
+// and drag have no delivery option, and global pointer input always reaches
+// the frontmost window. Activation is verified, so nothing lands elsewhere.
+func (b *Backend) frontForPointer(pid int32) error {
+	if b.ensureFront(pid) == nil {
+		return nil
+	}
+	if err := b.Activate(pid); err != nil {
+		return err
+	}
+	return b.ensureFront(pid)
+}
+
 const trustWindow = 4 * time.Second
 
 func (b *Backend) trustedFront(pid int32) bool {
@@ -555,7 +568,7 @@ func (b *Backend) inputSink() (inputSink, error) {
 func pause() { time.Sleep(12 * time.Millisecond) }
 
 func (b *Backend) Click(pid int32, p core.Point, button core.MouseButton, count int) error {
-	if err := b.ensureFront(pid); err != nil {
+	if err := b.frontForPointer(pid); err != nil {
 		return err
 	}
 	s, err := b.inputSink()
@@ -581,7 +594,7 @@ func (b *Backend) Click(pid int32, p core.Point, button core.MouseButton, count 
 }
 
 func (b *Backend) Scroll(pid int32, dir core.ScrollDirection, amount int, at *core.Point) (core.ScrollResult, error) {
-	if err := b.ensureFront(pid); err != nil {
+	if err := b.frontForPointer(pid); err != nil {
 		return core.ScrollResult{}, err
 	}
 	s, err := b.inputSink()
@@ -613,7 +626,7 @@ func (b *Backend) Scroll(pid int32, dir core.ScrollDirection, amount int, at *co
 }
 
 func (b *Backend) Drag(pid int32, from, to core.Point) error {
-	if err := b.ensureFront(pid); err != nil {
+	if err := b.frontForPointer(pid); err != nil {
 		return err
 	}
 	s, err := b.inputSink()
