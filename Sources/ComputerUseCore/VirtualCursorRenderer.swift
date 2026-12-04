@@ -5,6 +5,7 @@ public enum VirtualCursorStyle: String, Codable {
     case crosshair
     case secondCursor
     case ghostArrow
+    case glassPointer
 }
 
 public struct VirtualCursorDrawMark {
@@ -40,7 +41,8 @@ public enum VirtualCursorRenderer {
         marks: [VirtualCursorDrawMark],
         currentPoint: CGPoint? = nil,
         currentTilt: CGFloat = 0,
-        now: Date = Date()
+        now: Date = Date(),
+        tintHue: CGFloat? = nil
     ) {
         guard !marks.isEmpty else {
             return
@@ -88,6 +90,14 @@ public enum VirtualCursorRenderer {
                     pulse: pulse,
                     tilt: currentTilt
                 )
+            case .glassPointer:
+                GlassPointerRenderer.draw(
+                    in: context,
+                    point: current.point,
+                    tilt: currentTilt,
+                    pulse: isPressAction(current.kind) ? pulse : 0,
+                    hue: tintHue
+                )
             }
         case .approximate:
             if config.mode.rendersOnDesktop, config.style != .crosshair {
@@ -97,7 +107,8 @@ public enum VirtualCursorRenderer {
                     accent: accent,
                     pulse: pulse,
                     tilt: currentTilt,
-                    style: config.style
+                    style: config.style,
+                    tintHue: tintHue
                 )
             } else {
                 drawApproximateAnchor(
@@ -153,7 +164,7 @@ public enum VirtualCursorRenderer {
             lineWidth = 3
         case .secondCursor:
             lineWidth = 2.4
-        case .ghostArrow:
+        case .ghostArrow, .glassPointer:
             lineWidth = 2.8
         }
 
@@ -182,7 +193,7 @@ public enum VirtualCursorRenderer {
                     radius = 4
                 case .secondCursor:
                     radius = 3.4
-                case .ghostArrow:
+                case .ghostArrow, .glassPointer:
                     radius = 3.8
                 }
             case .approximate:
@@ -263,7 +274,8 @@ public enum VirtualCursorRenderer {
         accent: Accent,
         pulse: CGFloat,
         tilt: CGFloat,
-        style: VirtualCursorStyle
+        style: VirtualCursorStyle,
+        tintHue: CGFloat? = nil
     ) {
         drawPulseRing(
             in: context,
@@ -283,6 +295,15 @@ public enum VirtualCursorRenderer {
         context.restoreGState()
 
         switch style {
+        case .glassPointer:
+            GlassPointerRenderer.draw(
+                in: context,
+                point: point,
+                tilt: tilt,
+                pulse: 0,
+                opacity: 0.68,
+                hue: tintHue
+            )
         case .ghostArrow:
             drawGhostArrowApproximate(
                 in: context,
@@ -725,7 +746,7 @@ public extension VirtualCursorStyle {
         switch self {
         case .crosshair:
             return true
-        case .secondCursor, .ghostArrow:
+        case .secondCursor, .ghostArrow, .glassPointer:
             return false
         }
     }

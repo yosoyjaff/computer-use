@@ -50,6 +50,10 @@ func (r Rect) Center() Point { return Point{X: r.X + r.Width/2, Y: r.Y + r.Heigh
 
 func (r Rect) Empty() bool { return r.Width <= 0 || r.Height <= 0 }
 
+func (r Rect) Contains(p Point) bool {
+	return p.X >= r.X && p.Y >= r.Y && p.X < r.X+r.Width && p.Y < r.Y+r.Height
+}
+
 // Element is one node of a flattened accessibility snapshot.
 type Element struct {
 	Index              int      `json:"index"`

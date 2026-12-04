@@ -226,6 +226,7 @@ swift build
 
 | Style | Look | Use Case |
 |------|------|----------|
-| `ghostArrow` | Codex-like blue-gray arrow with soft glow | Default demos and screen recordings |
+| `glassPointer` | Rounded pointer with blue-to-pink gradient, white rim and glow | Default demos and screen recordings |
+| `ghostArrow` | Blue-gray arrow with soft glow | Classic arrow look |
 | `secondCursor` | Dark alternate pointer with the same motion model | Side-by-side comparison / legacy demos |
 | `crosshair` | Legacy crosshair/debug marker | Diagnostics and low-level verification |

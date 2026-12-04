@@ -55,7 +55,7 @@ public struct VirtualCursorConfig: Codable {
 
     public init(
         mode: VirtualCursorMode,
-        style: VirtualCursorStyle = .ghostArrow,
+        style: VirtualCursorStyle = .glassPointer,
         showTrail: Bool? = nil,
         trailLimit: Int,
         maxAgeSeconds: Double
@@ -78,7 +78,7 @@ public struct VirtualCursorConfig: Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.mode = try container.decode(VirtualCursorMode.self, forKey: .mode)
-        let decodedStyle = try container.decodeIfPresent(VirtualCursorStyle.self, forKey: .style) ?? .ghostArrow
+        let decodedStyle = try container.decodeIfPresent(VirtualCursorStyle.self, forKey: .style) ?? .glassPointer
         self.style = decodedStyle
         self.showTrail = try container.decodeIfPresent(Bool.self, forKey: .showTrail) ?? decodedStyle.defaultShowTrail
         self.trailLimit = try container.decode(Int.self, forKey: .trailLimit)
@@ -98,7 +98,7 @@ public struct VirtualCursorConfig: Codable {
 public extension VirtualCursorConfig {
     static let codexDemoDefault = VirtualCursorConfig(
         mode: .hybrid,
-        style: .ghostArrow,
+        style: .glassPointer,
         showTrail: false,
         trailLimit: 6,
         maxAgeSeconds: 12
@@ -454,10 +454,18 @@ public enum VirtualCursor {
         if loaded.matchesLegacyDefault {
             return .codexDemoDefault
         }
+        // Previous default demo profile (ghostArrow) upgrades to the new pointer.
+        if loaded.style == .ghostArrow,
+           loaded.mode == VirtualCursorConfig.codexDemoDefault.mode,
+           !loaded.showTrail,
+           loaded.trailLimit == VirtualCursorConfig.codexDemoDefault.trailLimit,
+           loaded.maxAgeSeconds == VirtualCursorConfig.codexDemoDefault.maxAgeSeconds {
+            return .codexDemoDefault
+        }
         if loaded.looksLikeLegacyDemoProfile {
             return VirtualCursorConfig(
                 mode: loaded.mode,
-                style: .ghostArrow,
+                style: .glassPointer,
                 showTrail: false,
                 trailLimit: VirtualCursorConfig.codexDemoDefault.trailLimit,
                 maxAgeSeconds: VirtualCursorConfig.codexDemoDefault.maxAgeSeconds

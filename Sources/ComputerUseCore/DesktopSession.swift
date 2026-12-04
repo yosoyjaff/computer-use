@@ -27,6 +27,8 @@ public struct DesktopSessionStatus: Codable {
     public let cursorMovedDistance: Double
     public let externalExclusiveLock: Bool
     public let lockPath: String?
+    public let agentName: String
+    public let claims: [WindowClaim]
 
     public init(
         active: Bool,
@@ -68,6 +70,8 @@ public struct DesktopSessionStatus: Codable {
         self.cursorMovedDistance = cursorMovedDistance
         self.externalExclusiveLock = externalExclusiveLock
         self.lockPath = lockPath
+        self.agentName = AgentIdentity.name
+        self.claims = WindowClaims.all()
     }
 }
 
@@ -131,6 +135,7 @@ public enum DesktopSessionManager {
 
     @discardableResult
     public static func release() -> DesktopSessionStatus {
+        WindowClaims.releaseAll()
         lock.lock()
         defer { lock.unlock() }
         releaseLockedState()
@@ -143,7 +148,17 @@ public enum DesktopSessionManager {
         return statusLocked()
     }
 
-    public static func recordMutation(tool: String) throws {
+    /// Call before every mutating action. When `targetPID` is given, refuses to act
+    /// on an app/window another agent has claimed (`point` narrows it to a window).
+    public static func recordMutation(
+        tool: String,
+        targetPID: pid_t? = nil,
+        point: CGPoint? = nil
+    ) throws {
+        if let targetPID {
+            try WindowClaims.requireAccess(targetPID: targetPID, at: point, tool: tool)
+        }
+
         lock.lock()
         defer { lock.unlock() }
 

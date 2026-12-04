@@ -13,13 +13,17 @@
   },
   {
     "name": "acquire_desktop",
-    "description": "Acquire a Computer Use desktop session. Shared mode is advisory; exclusive mode blocks if another Computer Use process already owns the desktop. Optionally focuses an app before capturing the session baseline.",
+    "description": "Acquire a Computer Use desktop session. Shared mode lets several agents work side by side: pass app (and optionally window_id) to claim a window for this agent, so other agents get a clear conflict instead of clicking or typing into it. Claims are released by release_desktop or automatically when this agent exits. Exclusive mode blocks if another Computer Use process already owns the desktop.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "mode": {"type": "string", "description": "Desktop session mode: shared or exclusive. Defaults to shared."},
         "action_budget": {"type": "integer", "description": "Optional max number of mutating actions before the session must be reacquired."},
-        "app": {"type": "string", "description": "Optional app name, app identifier, or PID to activate before acquiring the session."}
+        "app": {"type": "string", "description": "Optional app name, app identifier, or PID this agent will work in."},
+        "window_id": {"type": "integer", "description": "Optional window ID (from list_windows) to claim. Defaults to the app's frontmost window."},
+        "scope": {"type": "string", "description": "What to claim when app is given: window (default), app (every window of the app), or none."},
+        "agent": {"type": "string", "description": "Optional display name for this agent (shown in conflicts and desktop_status). Defaults to COMPUTER_USE_AGENT or agent-<pid>."},
+        "activate": {"type": "boolean", "description": "Bring the app to the front before acquiring. Defaults to true in exclusive mode and false in shared mode."}
       },
       "additionalProperties": false
     }

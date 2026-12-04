@@ -49,6 +49,8 @@ Prefer the highest-level reliable action:
 
 For CJK text, prefer pasteboard-based typing to avoid IME interference.
 
+Keep the user's workflow intact: prefer `element_index` clicks and the default `strategy="auto"` for `type_text`, which first tries a background Accessibility insert (no key events, no clipboard, no focus change). Coordinate clicks and drags go straight to the target window. If the target app takes focus on mouse-down, focus goes back to the app the user was in. Use `delivery="direct"` only when background delivery fails, because it brings the app to the front.
+
 ## Common App Patterns
 
 ### Safari
@@ -89,7 +91,7 @@ Useful presets:
 
 ```text
 set_virtual_cursor(preset="codexDemo", clear=true)
-set_virtual_cursor(mode="hybrid", style="ghostArrow", show_trail=false)
+set_virtual_cursor(mode="hybrid", style="glassPointer", show_trail=false)
 set_virtual_cursor(mode="off", clear=true)
 ```
 
@@ -99,6 +101,21 @@ Expected behavior:
 - It stays tied to the operated app when possible.
 - It should not float above unrelated covering windows.
 - It hides when the desktop session is stopped or released.
+
+## Multiple Agents
+
+Every MCP client runs its own Computer Use server process. Each process is one agent with its own name, its own cursor color and its own claims.
+
+1. Give each agent its own window. In browsers and editors, open a new window first (for example `press_key(app="Safari", key="super+n")`). If two agents use different apps, each claims its own app.
+2. Claim the window: `acquire_desktop(app="Safari", agent="research")`. This claims the app's frontmost window. Pass `window_id` (from `list_windows`) to choose a specific window, or `scope="app"` to claim every window of the app. In shared mode, `acquire_desktop` does not bring the app to the front unless you pass `activate=true`.
+3. Work normally. If another agent owns the target, a mutating tool fails with `... is claimed by agent '<name>'`. Do not retry the same target; pick another window or wait.
+4. Call `release_desktop` when done. Claims also disappear automatically when the agent process exits.
+
+Limits to keep in mind:
+
+- Keys and `type_text` go to the app's frontmost window. Two agents in different windows of the same app conflict when they type, so the claim check refuses keyboard input when another agent owns that frontmost window. Prefer `set_value` and element-index clicks, which target one element directly.
+- `desktop_status` lists every live claim and which agent owns it.
+- Set `COMPUTER_USE_AGENT=<name>` in a client's MCP config to give its agent a fixed name and cursor color. When several agents are active, each cursor shows its agent's name.
 
 ## Error Recovery
 
@@ -133,6 +150,7 @@ swift build
 python3 scripts/smoke-mcp.py
 python3 scripts/smoke-mcp-ndjson.py
 python3 scripts/test-stale-guard.py
+python3 scripts/test-multi-agent.py
 ```
 
 Smoke tests verify MCP startup, tool discovery, framing compatibility, and key error surfaces. They are not full app compatibility tests.

@@ -23,6 +23,7 @@ swift build
 python3 scripts/smoke-mcp.py
 python3 scripts/smoke-mcp-ndjson.py
 python3 scripts/test-stale-guard.py
+python3 scripts/test-multi-agent.py
 ```
 
 ## Agent Rules

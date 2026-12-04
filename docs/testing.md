@@ -79,7 +79,8 @@ Response format matches the detected input format.
 
 - `preset="codexDemo"`: default Codex-like live arrow, no trail
 - `preset="debugTrace"`: crosshair + screenshot trail for diagnostics
-- `style="ghostArrow"`: Codex-like blue-gray arrow
+- `style="glassPointer"`: default rounded gradient pointer
+- `style="ghostArrow"`: blue-gray arrow
 - `style="secondCursor"`: darker legacy alternate pointer
 - `style="crosshair"`: legacy debug marker
 

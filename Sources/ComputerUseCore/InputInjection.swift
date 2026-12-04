@@ -142,6 +142,9 @@ public enum TextInjectionStrategy: String, Codable {
     case auto
     case unicodeEvent
     case pasteboard
+    /// Inserts text through the focused element's AXSelectedText attribute.
+    /// Fully background: no key events, no clipboard, no focus change.
+    case accessibility
 }
 
 public enum ScrollDirection: String, Codable {
@@ -272,7 +275,8 @@ public enum InputInjector {
         button: MouseButton = .left,
         clickCount: Int = 1,
         downUpDelay: TimeInterval = 0.05,
-        settleDelay: TimeInterval = 0.2
+        settleDelay: TimeInterval = 0.2,
+        preserveFocus: Bool = true
     ) throws -> ClickResult {
         guard AXIsProcessTrusted() else {
             throw ComputerUseCoreError.missingAccessibilityPermission
@@ -285,6 +289,8 @@ public enum InputInjector {
         let app = try requireRunningApp(pid: pid)
         let cursorBefore = CursorPosition(NSEvent.mouseLocation)
         let source = try makeEventSource()
+        let targetWindow = windowID(for: pid, at: point.cgPoint)
+        let focusGuard = preserveFocus ? FocusGuard(targetPID: pid) : nil
 
         for index in 0..<clickCount {
             guard
@@ -307,6 +313,8 @@ public enum InputInjector {
             let clickState = Int64(index + 1)
             mouseDown.setIntegerValueField(.mouseEventClickState, value: clickState)
             mouseUp.setIntegerValueField(.mouseEventClickState, value: clickState)
+            tag(mouseDown, windowID: targetWindow)
+            tag(mouseUp, windowID: targetWindow)
 
             mouseDown.postToPid(pid)
             Thread.sleep(forTimeInterval: downUpDelay)
@@ -317,6 +325,7 @@ public enum InputInjector {
             }
         }
         Thread.sleep(forTimeInterval: settleDelay)
+        focusGuard?.restoreIfStolen()
 
         let cursorAfter = CursorPosition(NSEvent.mouseLocation)
         let cursorMoved = abs(cursorAfter.x - cursorBefore.x) > 1 || abs(cursorAfter.y - cursorBefore.y) > 1
@@ -347,14 +356,29 @@ public enum InputInjector {
         try Allowlist.require(pid: pid)
 
         let app = try requireRunningApp(pid: pid)
-        let resolvedStrategy = resolvedTextInjectionStrategy(
+        var resolvedStrategy = resolvedTextInjectionStrategy(
             requested: strategy,
             app: app,
             text: text
         )
 
+        if strategy == .auto, deliveryMode == .background, !isLikelyCustomRendered(app) {
+            // Cheapest, least intrusive path first: no events, no clipboard.
+            if insertTextViaAccessibility(pid: pid, text: text) {
+                resolvedStrategy = .accessibility
+            }
+        }
+
         let outcome: (frontmostBefore: FrontmostAppState, frontmostAfter: FrontmostAppState, clipboardRestored: Bool)
         switch resolvedStrategy {
+        case .accessibility:
+            let frontmost = InteractionDelivery.frontmostAppState()
+            if strategy == .accessibility, !insertTextViaAccessibility(pid: pid, text: text) {
+                throw ComputerUseCoreError.accessibilityOperationFailed(
+                    "The focused element of \(app.localizedName ?? "PID=\(pid)") does not accept text through Accessibility. Retry with strategy=auto or unicodeEvent."
+                )
+            }
+            outcome = (frontmostBefore: frontmost, frontmostAfter: frontmost, clipboardRestored: false)
         case .pasteboard:
             let paste = try PasteboardInjector.pasteText(
                 text,
@@ -421,7 +445,8 @@ public enum InputInjector {
         to: ScreenPoint,
         steps: Int = 10,
         stepDelay: TimeInterval = 0.01,
-        settleDelay: TimeInterval = 0.3
+        settleDelay: TimeInterval = 0.3,
+        preserveFocus: Bool = true
     ) throws -> DragResult {
         guard AXIsProcessTrusted() else {
             throw ComputerUseCoreError.missingAccessibilityPermission
@@ -430,6 +455,8 @@ public enum InputInjector {
 
         let app = try requireRunningApp(pid: pid)
         let source = try makeEventSource()
+        let targetWindow = windowID(for: pid, at: from.cgPoint)
+        let focusGuard = preserveFocus ? FocusGuard(targetPID: pid) : nil
 
         // Mouse down at start
         guard let mouseDown = CGEvent(
@@ -440,6 +467,7 @@ public enum InputInjector {
         ) else {
             throw ComputerUseCoreError.eventCreationFailed("drag mouse down")
         }
+        tag(mouseDown, windowID: targetWindow)
         mouseDown.postToPid(pid)
         Thread.sleep(forTimeInterval: stepDelay)
 
@@ -456,6 +484,7 @@ public enum InputInjector {
             ) else {
                 throw ComputerUseCoreError.eventCreationFailed("drag mouse move")
             }
+            tag(mouseDrag, windowID: targetWindow)
             mouseDrag.postToPid(pid)
             Thread.sleep(forTimeInterval: stepDelay)
         }
@@ -469,8 +498,10 @@ public enum InputInjector {
         ) else {
             throw ComputerUseCoreError.eventCreationFailed("drag mouse up")
         }
+        tag(mouseUp, windowID: targetWindow)
         mouseUp.postToPid(pid)
         Thread.sleep(forTimeInterval: settleDelay)
+        focusGuard?.restoreIfStolen()
 
         return DragResult(pid: pid, appName: app.localizedName, from: from, to: to)
     }
@@ -526,6 +557,7 @@ public enum InputInjector {
 
             if let targetPoint {
                 scrollEvent.location = targetPoint
+                tag(scrollEvent, windowID: windowID(for: pid, at: targetPoint))
             }
             scrollEvent.postToPid(pid)
             Thread.sleep(forTimeInterval: stepDelay)
@@ -574,6 +606,26 @@ public enum InputInjector {
             return requested
         }
 
+        // Accented Latin text (á, ñ, ü...) types fine as unicode key events; only
+        // IME scripts need the clipboard, which would clobber the user's copy buffer.
+        if isLikelyCustomRendered(app) || text.unicodeScalars.contains(where: isIMEScript) {
+            return .pasteboard
+        }
+
+        return .unicodeEvent
+    }
+
+    private static func isIMEScript(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x1100...0x11FF, 0x2E80...0x9FFF, 0xA960...0xA97F, 0xAC00...0xD7FF,
+             0xF900...0xFAFF, 0xFF00...0xFFEF, 0x20000...0x2FA1F:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func isLikelyCustomRendered(_ app: NSRunningApplication) -> Bool {
         let markers = [
             app.localizedName ?? "",
             app.bundleIdentifier ?? ""
@@ -581,7 +633,7 @@ public enum InputInjector {
         .joined(separator: " ")
         .lowercased()
 
-        let likelyCustomRendered = [
+        return [
             "slack",
             "discord",
             "notion",
@@ -593,13 +645,98 @@ public enum InputInjector {
             "electron"
         ]
         .contains { markers.contains($0) }
+    }
 
-        let hasNonASCII = text.unicodeScalars.contains { !$0.isASCII }
-        if likelyCustomRendered || hasNonASCII {
-            return .pasteboard
+    /// Inserts `text` at the caret of the app's focused text element without
+    /// touching the keyboard, the clipboard or app focus. Returns false (without
+    /// side effects) whenever the result cannot be verified, so callers can fall back.
+    private static func insertTextViaAccessibility(pid: pid_t, text: String) -> Bool {
+        guard !text.isEmpty else { return false }
+        let appElement = AXUIElementCreateApplication(pid)
+        guard let focused = axElementAttribute(kAXFocusedUIElementAttribute as CFString, of: appElement) else {
+            return false
+        }
+        let role = rawAXAttribute(kAXRoleAttribute as CFString, of: focused) as? String
+        let subrole = rawAXAttribute(kAXSubroleAttribute as CFString, of: focused) as? String
+        guard
+            let role,
+            ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role),
+            subrole != "AXSecureTextField"
+        else {
+            return false
         }
 
-        return .unicodeEvent
+        var settable = DarwinBoolean(false)
+        guard
+            AXUIElementIsAttributeSettable(focused, kAXSelectedTextAttribute as CFString, &settable) == .success,
+            settable.boolValue,
+            let before = rawAXAttribute(kAXValueAttribute as CFString, of: focused) as? String
+        else {
+            return false
+        }
+
+        guard AXUIElementSetAttributeValue(focused, kAXSelectedTextAttribute as CFString, text as CFTypeRef) == .success else {
+            return false
+        }
+        let after = rawAXAttribute(kAXValueAttribute as CFString, of: focused) as? String
+        return after != before && (after?.contains(text) ?? false)
+    }
+
+    /// Topmost on-screen window of `pid` containing `point` (CG global coordinates).
+    static func windowID(for pid: pid_t, at point: CGPoint, exact: Bool = false) -> CGWindowID? {
+        guard let infos = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        var fallback: CGWindowID?
+        for info in infos {
+            guard
+                (info[kCGWindowOwnerPID as String] as? Int32) == pid,
+                (info[kCGWindowLayer as String] as? Int) == 0,
+                let number = info[kCGWindowNumber as String] as? Int,
+                let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                let bounds = CGRect(dictionaryRepresentation: boundsDict)
+            else {
+                continue
+            }
+            if bounds.contains(point) {
+                return CGWindowID(number)
+            }
+            if fallback == nil { fallback = CGWindowID(number) }
+        }
+        return exact ? nil : fallback
+    }
+
+    /// Routes a synthetic mouse event to a specific window so it lands even when
+    /// that window is behind the user's frontmost app, instead of relying on
+    /// whatever window is under the real pointer.
+    private static func tag(_ event: CGEvent, windowID: CGWindowID?) {
+        guard let windowID else { return }
+        event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(windowID))
+        event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(windowID))
+    }
+
+    /// Many apps call `activate` on mouse-down, which yanks the user out of the
+    /// app they are working in. Remember who was frontmost and hand focus back.
+    private struct FocusGuard {
+        let targetPID: pid_t
+        let previous: NSRunningApplication?
+
+        init(targetPID: pid_t) {
+            self.targetPID = targetPID
+            let front = NSWorkspace.shared.frontmostApplication
+            self.previous = front?.processIdentifier == targetPID ? nil : front
+        }
+
+        func restoreIfStolen() {
+            guard
+                let previous,
+                !previous.isTerminated,
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID
+            else {
+                return
+            }
+            _ = previous.activate(options: [.activateIgnoringOtherApps])
+        }
     }
 
     private static func preferredScrollLocation(pid: pid_t) -> CGPoint? {

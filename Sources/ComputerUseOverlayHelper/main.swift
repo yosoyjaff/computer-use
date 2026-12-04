@@ -303,8 +303,8 @@ private final class OverlayCanvasView: NSView {
         }
 
         let lift = min(
-            config.style == .ghostArrow ? 24 : 16,
-            max(0, distance * (config.style == .ghostArrow ? 0.10 : 0.06))
+            (config.style == .ghostArrow || config.style == .glassPointer) ? 24 : 16,
+            max(0, distance * ((config.style == .ghostArrow || config.style == .glassPointer) ? 0.10 : 0.06))
         )
         let normalX = -dy / distance
         let normalY = dx / distance
@@ -332,7 +332,7 @@ private final class OverlayCanvasView: NSView {
             return min(0.18, max(0.08, 0.10 + (distance / 1800)))
         case .secondCursor:
             return min(0.26, max(0.12, 0.14 + (distance / 1400)))
-        case .ghostArrow:
+        case .ghostArrow, .glassPointer:
             return min(0.32, max(0.14, 0.18 + (distance / 1200)))
         }
     }
@@ -342,7 +342,7 @@ private final class OverlayCanvasView: NSView {
         let dy = to.y - from.y
         let magnitude = max(abs(dx) + abs(dy), 1)
         let horizontalBias = dx / magnitude
-        return horizontalBias * (config.style == .ghostArrow ? 0.20 : 0.14)
+        return horizontalBias * ((config.style == .ghostArrow || config.style == .glassPointer) ? 0.20 : 0.14)
     }
 
     private func easeInOut(_ progress: Double) -> CGFloat {

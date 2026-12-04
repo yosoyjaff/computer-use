@@ -31,6 +31,8 @@ public final class OverlayCursorController {
     }
 
     private let windowSize: CGFloat = 96
+    /// Wider than tall so the agent name label fits beside the pointer.
+    private let windowWidth: CGFloat = 200
     /// Cursor-tip location inside the flipped NSView (origin at top-left).
     /// secondCursorPath tip is at (0,0); in the view we draw at this offset.
     private let viewHotspot = CGPoint(x: 28, y: 14)
@@ -46,6 +48,9 @@ public final class OverlayCursorController {
     private var hideWorkItem: DispatchWorkItem?
     private var idleTimer: Timer?
     private var idlePhase: CGFloat = 0
+    private var agentHue: CGFloat?
+    private var agentLabel: String?
+    private var appearanceCheckedAt: Date = .distantPast
 
     private init() {}
 
@@ -56,7 +61,7 @@ public final class OverlayCursorController {
     public func animate(
         to displayPoint: CGPoint,
         accuracy: VirtualCursorAccuracy = .coordinate,
-        style: VirtualCursorStyle = .ghostArrow,
+        style: VirtualCursorStyle = .glassPointer,
         kind: String = "click",
         targetPID: Int32? = nil
     ) {
@@ -95,6 +100,15 @@ public final class OverlayCursorController {
         }
     }
 
+    /// Re-reads this agent's name and whether other agents are active, and
+    /// recolors/labels the cursor accordingly. Cheap enough to call per action.
+    public func refreshAgentAppearance() {
+        dispatchMainSync {
+            self.appearanceCheckedAt = .distantPast
+            self.refreshAppearanceIfStale()
+        }
+    }
+
     /// End a desktop-session-owned cursor lifecycle immediately.
     public func endDesktopSession() {
         hide()
@@ -130,6 +144,7 @@ public final class OverlayCursorController {
         stopIdleAnimation()
         let start = animationStartPoint(for: target)
         let _ = ensureWindow(style: style, accuracy: accuracy, kind: kind)
+        refreshAppearanceIfStale()
 
         let dx = target.x - start.x
         let dy = target.y - start.y
@@ -157,6 +172,19 @@ public final class OverlayCursorController {
         windowRelativeAnchor = makeWindowRelativeAnchor(point: target, pid: targetPID)
         startIdleAnimation()
         scheduleIdleHide()
+    }
+
+    /// Main thread only. Rechecks other agents at most every few seconds.
+    private func refreshAppearanceIfStale() {
+        guard Date().timeIntervalSince(appearanceCheckedAt) > 3 else { return }
+        appearanceCheckedAt = Date()
+        let name = AgentIdentity.name
+        let others = WindowClaims.liveAgentNames().subtracting([name])
+        let named = ProcessInfo.processInfo.environment["COMPUTER_USE_AGENT"] != nil || !name.hasPrefix("agent-")
+        agentHue = (!others.isEmpty || named) ? AgentIdentity.hue(for: name) : nil
+        agentLabel = others.isEmpty ? nil : name
+        cursorView?.tintHue = agentHue
+        cursorView?.label = agentLabel
     }
 
     private func pulseImpl() {
@@ -196,13 +224,13 @@ public final class OverlayCursorController {
         }
 
         let view = LiveCursorView(
-            frame: NSRect(origin: .zero, size: NSSize(width: windowSize, height: windowSize))
+            frame: NSRect(origin: .zero, size: NSSize(width: windowWidth, height: windowSize))
         )
         view.style = style
         view.accuracy = accuracy
         view.kind = kind
 
-        let frame = NSRect(x: -1000, y: -1000, width: windowSize, height: windowSize)
+        let frame = NSRect(x: -1000, y: -1000, width: windowWidth, height: windowSize)
         let win = NSWindow(
             contentRect: frame,
             styleMask: .borderless,
@@ -495,7 +523,7 @@ public final class OverlayCursorController {
             return min(0.20, max(0.08, 0.10 + Double(distance) / 1800))
         case .secondCursor:
             return min(0.28, max(0.12, 0.14 + Double(distance) / 1400))
-        case .ghostArrow:
+        case .ghostArrow, .glassPointer:
             return min(0.34, max(0.14, 0.18 + Double(distance) / 1200))
         }
     }
@@ -503,7 +531,7 @@ public final class OverlayCursorController {
     private func cursorTilt(dx: CGFloat, dy: CGFloat, style: VirtualCursorStyle) -> CGFloat {
         let magnitude = max(abs(dx) + abs(dy), 1)
         let horizontalBias = dx / magnitude
-        return horizontalBias * (style == .ghostArrow ? 0.20 : 0.14)
+        return horizontalBias * (style == .ghostArrow || style == .glassPointer ? 0.20 : 0.14)
     }
 
     private func easeInOut(_ t: Double) -> CGFloat {
@@ -531,7 +559,7 @@ public final class OverlayCursorController {
         let restTilt: CGFloat
         let gestureTilt: CGFloat
         switch style {
-        case .ghostArrow:
+        case .ghostArrow, .glassPointer:
             restTilt = 0.05
             gestureTilt = 0.26
         case .secondCursor:
@@ -576,12 +604,14 @@ public final class OverlayCursorController {
 // MARK: - Cursor View
 
 private final class LiveCursorView: NSView {
-    var style: VirtualCursorStyle = .ghostArrow { didSet { needsDisplay = true } }
+    var style: VirtualCursorStyle = .glassPointer { didSet { needsDisplay = true } }
     var accuracy: VirtualCursorAccuracy = .coordinate { didSet { needsDisplay = true } }
     var kind: String = "click" { didSet { needsDisplay = true } }
     var cursorTilt: CGFloat = 0 { didSet { needsDisplay = true } }
     var pressed: Bool = false { didSet { needsDisplay = true } }
     var pulseProgress: CGFloat = 0 { didSet { needsDisplay = true } }
+    var tintHue: CGFloat? { didSet { needsDisplay = true } }
+    var label: String? { didSet { needsDisplay = true } }
 
     override var isOpaque: Bool { false }
     override var isFlipped: Bool { true }
@@ -613,7 +643,32 @@ private final class LiveCursorView: NSView {
             config: config,
             marks: [mark],
             currentTilt: cursorTilt,
-            now: Date()
+            now: Date(),
+            tintHue: tintHue
+        )
+
+        if let label, !label.isEmpty {
+            drawLabel(label, near: drawPoint)
+        }
+    }
+
+    private func drawLabel(_ text: String, near tip: CGPoint) {
+        let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.white
+        ]
+        let string = NSAttributedString(string: text, attributes: attributes)
+        let size = string.size()
+        let maxWidth = bounds.width - (tip.x + 30) - 4
+        let width = min(size.width + 14, maxWidth)
+        let rect = NSRect(x: tip.x + 30, y: tip.y + 24, width: width, height: size.height + 6)
+        let hue = tintHue ?? 0.6
+        NSColor(hue: hue, saturation: 0.75, brightness: 0.85, alpha: 0.95).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
+        string.draw(
+            with: rect.insetBy(dx: 7, dy: 3),
+            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
         )
     }
 }

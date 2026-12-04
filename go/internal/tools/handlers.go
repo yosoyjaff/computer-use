@@ -21,6 +21,7 @@ type Handler struct {
 	b       platform.Backend
 	session *session
 	desktop *core.DesktopSessions
+	claims  *core.Claims
 	cursor  *core.VirtualCursor
 	tools   []json.RawMessage
 }
@@ -34,6 +35,7 @@ func NewHandler(b platform.Backend) *Handler {
 		b:       b,
 		session: newSession(b),
 		desktop: core.NewDesktopSessions(b),
+		claims:  core.NewClaims(),
 		cursor:  core.NewVirtualCursor(b.Overlay()),
 		tools:   tools,
 	}
@@ -44,6 +46,7 @@ func (h *Handler) Tools() []json.RawMessage { return h.tools }
 // Shutdown releases the desktop session and hides the overlay.
 func (h *Handler) Shutdown() {
 	h.desktop.Release()
+	h.claims.ReleaseAll()
 	h.cursor.EndSession()
 }
 
@@ -266,6 +269,55 @@ func (h *Handler) record(app core.AppInfo, p *core.Point, kind string, acc core.
 	h.cursor.Record(app.PID, app.LocalizedName, *p, kind, acc)
 }
 
+// mutate runs the cross-agent claim check and the desktop-session bookkeeping
+// before a mutating tool. at narrows the target to the window under that point;
+// without it the action goes to the app's front window (keys, text).
+func (h *Handler) mutate(tool string, app core.AppInfo, at *core.Point) error {
+	if err := h.claims.RequireAccess(app.PID, h.targetWindow(app.PID, at), tool); err != nil {
+		return err
+	}
+	return h.desktop.RecordMutation(tool)
+}
+
+// targetWindow returns the window of pid containing at, or its front window.
+// Backends list windows front to back.
+func (h *Handler) targetWindow(pid int32, at *core.Point) *uint32 {
+	wins, err := h.b.ListWindows(&pid)
+	if err != nil || len(wins) == 0 {
+		return nil
+	}
+	if at != nil {
+		for _, w := range wins {
+			if w.IsOnScreen && w.Frame.Contains(*at) {
+				id := w.WindowID
+				return &id
+			}
+		}
+		return nil
+	}
+	for _, w := range wins {
+		if w.IsActive {
+			id := w.WindowID
+			return &id
+		}
+	}
+	for _, w := range wins {
+		if w.IsOnScreen {
+			id := w.WindowID
+			return &id
+		}
+	}
+	return nil
+}
+
+func frameCenter(r *core.Rect) *core.Point {
+	if r == nil {
+		return nil
+	}
+	c := r.Center()
+	return &c
+}
+
 func centerOf(e core.Element) *core.Point {
 	if e.Frame == nil {
 		return nil
@@ -308,32 +360,46 @@ func (h *Handler) Call(name string, args map[string]any) (result, error) {
 		if budget != nil && *budget <= 0 {
 			return nil, core.ErrInvalidArgument("action_budget must be greater than 0.")
 		}
+		if name := optString(args, "agent"); name != nil {
+			core.SetAgentName(*name)
+		}
+		var target *int32
+		claimSummary := ""
 		if optString(args, "app") != nil {
 			app, _, err := h.resolveApp(args, false)
 			if err != nil {
 				return nil, err
 			}
-			if err := h.b.Activate(app.PID); err != nil {
-				return nil, core.Errf("Failed to activate %s before acquiring the desktop session.", app.Name())
+			pid := app.PID
+			target = &pid
+			activate := mode == core.DesktopExclusive
+			if a := optBool(args, "activate"); a != nil {
+				activate = *a
 			}
-			time.Sleep(150 * time.Millisecond)
+			if activate {
+				if err := h.b.Activate(app.PID); err != nil {
+					return nil, core.Errf("Failed to activate %s before acquiring the desktop session.", app.Name())
+				}
+				time.Sleep(150 * time.Millisecond)
+			}
+			if claimSummary, err = h.claimTarget(app, args); err != nil {
+				return nil, err
+			}
 		}
 		st, err := h.desktop.Acquire(mode, budget)
 		if err != nil {
 			return nil, err
 		}
-		target := st.CurrentFrontmostPID
+		if target == nil {
+			target = st.CurrentFrontmostPID
+		}
 		if target == nil {
 			target = st.FrontmostPIDAtAcquire
 		}
 		if target != nil {
 			h.cursor.BeginSession(*target)
 		}
-		baseline := "unknown"
-		if st.FrontmostAppAtAcquire != nil {
-			baseline = *st.FrontmostAppAtAcquire
-		}
-		return textResult(fmt.Sprintf("Desktop session acquired: %s. Active app baseline: %s.", mode, baseline), st)
+		return textResult(fmt.Sprintf("Desktop session acquired: %s.%s%s", mode, claimSummary, otherAgents(h.claims.All())), h.desktopStatus(st))
 
 	case "desktop_status":
 		st := h.desktop.Status()
@@ -351,12 +417,20 @@ func (h *Handler) Call(name string, args map[string]any) (result, error) {
 		} else if st.ExternalExclusiveLock {
 			summary = "No local desktop session, but another Computer Use process holds the exclusive desktop lock."
 		}
-		return textResult(summary, st)
+		status := h.desktopStatus(st)
+		if len(status.Claims) > 0 {
+			summary += "\nClaims:"
+			for _, c := range status.Claims {
+				summary += "\n- " + describeClaim(c)
+			}
+		}
+		return textResult(summary, status)
 
 	case "release_desktop":
+		h.claims.ReleaseAll()
 		st := h.desktop.Release()
 		h.cursor.EndSession()
-		return textResult("Desktop session released.", st)
+		return textResult("Desktop session released.", h.desktopStatus(st))
 
 	case "get_virtual_cursor":
 		st := h.cursor.Status()
@@ -430,7 +504,7 @@ func (h *Handler) Call(name string, args map[string]any) (result, error) {
 		if err := h.checkInput(app); err != nil {
 			return nil, err
 		}
-		if err := h.desktop.RecordMutation("press_key"); err != nil {
+		if err := h.mutate("press_key", app, nil); err != nil {
 			return nil, err
 		}
 		if err := h.withDelivery(app.PID, delivery, restore, func() error { return h.b.PressKey(app.PID, key, delivery) }); err != nil {
@@ -598,7 +672,7 @@ func (h *Handler) Call(name string, args map[string]any) (result, error) {
 		if err := h.checkInput(app); err != nil {
 			return nil, err
 		}
-		if err := h.desktop.RecordMutation("type_text"); err != nil {
+		if err := h.mutate("type_text", app, nil); err != nil {
 			return nil, err
 		}
 		var tr core.TypeResult
@@ -674,7 +748,7 @@ func (h *Handler) Call(name string, args map[string]any) (result, error) {
 		if err := h.checkInput(app); err != nil {
 			return nil, err
 		}
-		if err := h.desktop.RecordMutation("perform_action"); err != nil {
+		if err := h.mutate("perform_action", app, centerOf(el.element)); err != nil {
 			return nil, err
 		}
 		node, err := h.liveNode(app.PID, el)
@@ -712,7 +786,7 @@ func (h *Handler) Call(name string, args map[string]any) (result, error) {
 		if err := h.checkInput(app); err != nil {
 			return nil, err
 		}
-		if err := h.desktop.RecordMutation("drag"); err != nil {
+		if err := h.mutate("drag", app, &core.Point{X: fx, Y: fy}); err != nil {
 			return nil, err
 		}
 		from, to := core.Point{X: fx, Y: fy}, core.Point{X: tx, Y: ty}
@@ -755,7 +829,7 @@ func (h *Handler) Call(name string, args map[string]any) (result, error) {
 		if err := h.checkInput(app); err != nil {
 			return nil, err
 		}
-		if err := h.desktop.RecordMutation("press_element"); err != nil {
+		if err := h.mutate("press_element", app, nil); err != nil {
 			return nil, err
 		}
 		node, err := locate(h.b, pid, windowIndex, path)
@@ -816,7 +890,7 @@ func (h *Handler) click(args map[string]any) (result, error) {
 		if err := h.checkInput(app); err != nil {
 			return nil, err
 		}
-		if err := h.desktop.RecordMutation("click"); err != nil {
+		if err := h.mutate("click", app, centerOf(el.element)); err != nil {
 			return nil, err
 		}
 		if button != core.ButtonLeft || count != 1 {
@@ -868,7 +942,7 @@ func (h *Handler) click(args map[string]any) (result, error) {
 	if err := h.checkInput(app); err != nil {
 		return nil, err
 	}
-	if err := h.desktop.RecordMutation("click"); err != nil {
+	if err := h.mutate("click", app, &core.Point{X: x, Y: y}); err != nil {
 		return nil, err
 	}
 	p := core.Point{X: x, Y: y}
@@ -915,7 +989,7 @@ func (h *Handler) scroll(args map[string]any) (result, error) {
 	if err := h.checkInput(app); err != nil {
 		return nil, err
 	}
-	if err := h.desktop.RecordMutation("scroll"); err != nil {
+	if err := h.mutate("scroll", app, at); err != nil {
 		return nil, err
 	}
 	if at != nil {
@@ -985,7 +1059,7 @@ func (h *Handler) setValue(args map[string]any) (result, error) {
 	if err := h.checkInput(app); err != nil {
 		return nil, err
 	}
-	if err := h.desktop.RecordMutation("set_value"); err != nil {
+	if err := h.mutate("set_value", app, frameCenter(h.b.Describe(node).Frame)); err != nil {
 		return nil, err
 	}
 	info := h.b.Describe(node)

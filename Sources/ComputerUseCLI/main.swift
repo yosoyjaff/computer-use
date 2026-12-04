@@ -239,7 +239,7 @@ struct ComputerUseCLI {
         let deliveryRaw = takeStringFlag("--delivery", from: &args)
 
         guard args.count >= 2 else {
-            throw CLIError.invalidUsage("Usage: computer-use-cli type-text <pid> <text> [--strategy auto|unicodeEvent|pasteboard] [--delivery background|direct] [--restore-focus] [--json]")
+            throw CLIError.invalidUsage("Usage: computer-use-cli type-text <pid> <text> [--strategy auto|accessibility|unicodeEvent|pasteboard] [--delivery background|direct] [--restore-focus] [--json]")
         }
 
         guard let pid = Int32(args.removeFirst()) else {
@@ -569,7 +569,7 @@ struct ComputerUseCLI {
             return nil
         }
         guard let strategy = TextInjectionStrategy(rawValue: rawValue) else {
-            throw CLIError.invalidUsage("--strategy must be auto, unicodeEvent, or pasteboard.")
+            throw CLIError.invalidUsage("--strategy must be auto, accessibility, unicodeEvent, or pasteboard.")
         }
         return strategy
     }
@@ -594,7 +594,7 @@ struct ComputerUseCLI {
               click <pid> <x> <y> [--json]
               scroll <pid> <up|down|left|right> [--amount <count>] [--x <value> --y <value>] [--json]
               capture-window <pid> [--window-id <id>] [--scale <value>] [--output <path>] [--prompt] [--json]
-              type-text <pid> <text> [--strategy auto|unicodeEvent|pasteboard] [--delivery background|direct] [--restore-focus] [--json]
+              type-text <pid> <text> [--strategy auto|accessibility|unicodeEvent|pasteboard] [--delivery background|direct] [--restore-focus] [--json]
               find-ui-element <pid> [--role <role>] [--text <text>] [--title <text>] [--value <text>] [--description <text>] [--limit <count>] [--focused-window] [--json]
               press-element <pid> --window-index <index> [--path <child,child,...>] [--action <action>] [--json]
               set-value <pid> --window-index <index> [--path <child,child,...>] [--type <string|number|bool>] <value> [--json]

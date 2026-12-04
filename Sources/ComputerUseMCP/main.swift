@@ -108,7 +108,7 @@ private final class MCPServer {
         ],
         [
             "name": "acquire_desktop",
-            "description": "Acquire a Computer Use desktop session. Shared mode is advisory; exclusive mode blocks if another Computer Use process already owns the desktop. Optionally focuses an app before capturing the session baseline.",
+            "description": "Acquire a Computer Use desktop session. Shared mode lets several agents work side by side: pass app (and optionally window_id) to claim a window for this agent, so other agents get a clear conflict instead of clicking or typing into it. Claims are released by release_desktop or automatically when this agent exits. Exclusive mode blocks if another Computer Use process already owns the desktop.",
             "inputSchema": [
                 "type": "object",
                 "properties": [
@@ -122,7 +122,23 @@ private final class MCPServer {
                     ],
                     "app": [
                         "type": "string",
-                        "description": "Optional app name, bundle identifier, or PID to activate before acquiring the session."
+                        "description": "Optional app name, bundle identifier, or PID this agent will work in."
+                    ],
+                    "window_id": [
+                        "type": "integer",
+                        "description": "Optional window ID (from list_windows) to claim. Defaults to the app's frontmost window."
+                    ],
+                    "scope": [
+                        "type": "string",
+                        "description": "What to claim when app is given: window (default), app (every window of the app), or none."
+                    ],
+                    "agent": [
+                        "type": "string",
+                        "description": "Optional display name for this agent (shown in conflicts, desktop_status and next to its cursor). Defaults to COMPUTER_USE_AGENT or agent-<pid>."
+                    ],
+                    "activate": [
+                        "type": "boolean",
+                        "description": "Bring the app to the front before acquiring. Defaults to true in exclusive mode and false in shared mode, so other agents and the user keep their focus."
                     ]
                 ],
                 "additionalProperties": false
@@ -171,7 +187,7 @@ private final class MCPServer {
                     ],
                     "style": [
                         "type": "string",
-                        "description": "Virtual cursor style: ghostArrow (Codex-like default), secondCursor, or crosshair."
+                        "description": "Virtual cursor style: glassPointer (default rounded gradient pointer), ghostArrow, secondCursor, or crosshair."
                     ],
                     "show_trail": [
                         "type": "boolean",
@@ -376,7 +392,7 @@ private final class MCPServer {
         ],
         [
             "name": "type_text",
-            "description": "Inject text into a target app process. strategy=auto chooses between unicode key events and clipboard paste; delivery=direct temporarily activates the app first when focus is unreliable.",
+            "description": "Inject text into a target app process. strategy=auto prefers a background Accessibility insert, then unicode key events, and only uses the clipboard when needed; delivery=direct temporarily activates the app first when focus is unreliable.",
             "inputSchema": [
                 "type": "object",
                 "properties": [
@@ -394,7 +410,7 @@ private final class MCPServer {
                     ],
                     "strategy": [
                         "type": "string",
-                        "description": "Text injection strategy: auto, unicodeEvent, or pasteboard."
+                        "description": "Text injection strategy: auto, accessibility, unicodeEvent, or pasteboard. auto first tries a background Accessibility insert (no keys, no clipboard), then unicode key events; pasteboard is only chosen for custom-rendered apps or CJK text."
                     ],
                     "delivery": [
                         "type": "string",
@@ -815,31 +831,65 @@ private final class MCPServer {
             if let actionBudget, actionBudget <= 0 {
                 throw ToolCallError.invalidArguments("action_budget must be greater than 0.")
             }
+            if let agent = optionalString(arguments["agent"]) {
+                AgentIdentity.setName(agent)
+                OverlayCursorController.shared.refreshAgentAppearance()
+            }
+            var targetPID: Int32?
+            var claimSummary = ""
             if let appIdent = optionalString(arguments["app"]) {
                 let resolved = try AppResolver.resolve(appIdent)
-                try activateApp(pid: resolved.pid)
+                targetPID = resolved.pid
+                if optionalBool(arguments["activate"]) ?? (mode == .exclusive) {
+                    try activateApp(pid: resolved.pid)
+                }
+                let scope = optionalString(arguments["scope"]) ?? "window"
+                switch scope {
+                case "window":
+                    let windowID = optionalUInt32(arguments["window_id"]) ?? WindowClaims.frontWindowID(for: resolved.pid)
+                    guard let windowID else {
+                        throw ToolCallError.invalidArguments("\(resolved.localizedName ?? appIdent) has no on-screen window to claim. Open one or pass scope=\"app\".")
+                    }
+                    let claim = try WindowClaims.claim(targetPID: resolved.pid, windowID: windowID)
+                    claimSummary = " Claimed window \(windowID)\(claim.windowTitle.map { " '\($0)'" } ?? "") of \(claim.appName ?? appIdent) as '\(claim.agent)'."
+                case "app":
+                    let claim = try WindowClaims.claim(targetPID: resolved.pid, windowID: nil)
+                    claimSummary = " Claimed all windows of \(claim.appName ?? appIdent) as '\(claim.agent)'."
+                case "none":
+                    break
+                default:
+                    throw ToolCallError.invalidArguments("scope must be 'window', 'app', or 'none'.")
+                }
             }
             let status = try DesktopSessionManager.acquire(
                 mode: mode,
                 actionBudget: actionBudget
             )
             OverlayCursorController.shared.beginDesktopSession(
-                targetPID: status.currentFrontmostPID ?? status.frontmostPIDAtAcquire
+                targetPID: targetPID ?? status.currentFrontmostPID ?? status.frontmostPIDAtAcquire
             )
+            let others = Set(status.claims.filter { !$0.ownedByThisAgent }.map(\.agent))
             return try makeStructuredToolResult(
                 value: status,
-                summary: "Desktop session acquired: \(mode.rawValue). Active app baseline: \(status.frontmostAppAtAcquire ?? "unknown")."
+                summary: "Desktop session acquired: \(mode.rawValue).\(claimSummary)\(others.isEmpty ? "" : " Other active agents: \(others.sorted().joined(separator: ", ")).")"
             )
 
         case "desktop_status":
             let status = DesktopSessionManager.status()
-            let summary: String
+            var summary: String
             if status.active {
                 summary = "Desktop session active: \(status.mode?.rawValue ?? "unknown"), actions used \(status.actionsUsed)\(status.actionBudget.map { "/\($0)" } ?? "")."
             } else if status.externalExclusiveLock {
                 summary = "No local desktop session, but another Computer Use process holds the exclusive desktop lock."
             } else {
                 summary = "No active desktop session."
+            }
+            let claimLines = status.claims.map { claim in
+                let target = claim.windowID.map { "window \($0)\(claim.windowTitle.map { " '\($0)'" } ?? "")" } ?? "all windows"
+                return "- \(claim.agent)\(claim.ownedByThisAgent ? " (this agent)" : ""): \(claim.appName ?? "PID=\(claim.targetPID)") \(target)"
+            }
+            if !claimLines.isEmpty {
+                summary += "\nClaims:\n" + claimLines.joined(separator: "\n")
             }
             return try makeStructuredToolResult(value: status, summary: summary)
 
@@ -895,7 +945,7 @@ private final class MCPServer {
             let deliveryMode = try optionalInteractionDeliveryMode(arguments["delivery"]) ?? .background
             let restoreFocus = optionalBool(arguments["restore_focus"]) ?? (deliveryMode == .direct)
 
-            try DesktopSessionManager.recordMutation(tool: "press_key")
+            try DesktopSessionManager.recordMutation(tool: "press_key", targetPID: resolved.pid)
             let result = try KeyInjector.pressKey(
                 pid: resolved.pid,
                 key: key,
@@ -977,7 +1027,7 @@ private final class MCPServer {
                 case .locator(_, _, let resolvedElement):
                     element = resolvedElement
                 }
-                try DesktopSessionManager.recordMutation(tool: "click")
+                try DesktopSessionManager.recordMutation(tool: "click", targetPID: pid, point: centerPoint(for: element)?.cgPoint)
 
                 if mouseButton != .left || clickCount != 1 {
                     guard let point = centerPoint(for: element) else {
@@ -1066,7 +1116,7 @@ private final class MCPServer {
             // Coordinate click
             let x = try requiredDouble(arguments, key: "x")
             let y = try requiredDouble(arguments, key: "y")
-            try DesktopSessionManager.recordMutation(tool: "click")
+            try DesktopSessionManager.recordMutation(tool: "click", targetPID: pid, point: CGPoint(x: x, y: y))
             OverlayCursorController.shared.animate(
                 to: CGPoint(x: x, y: y),
                 accuracy: .coordinate,
@@ -1132,7 +1182,7 @@ private final class MCPServer {
                 scrollPoint = makeOptionalPoint(x: x, y: y)
             }
 
-            try DesktopSessionManager.recordMutation(tool: "scroll")
+            try DesktopSessionManager.recordMutation(tool: "scroll", targetPID: pid, point: scrollPoint?.cgPoint)
             if let sp = scrollPoint {
                 OverlayCursorController.shared.animate(
                     to: CGPoint(x: sp.x, y: sp.y),
@@ -1206,7 +1256,7 @@ private final class MCPServer {
             let strategy = try optionalTextInjectionStrategy(arguments["strategy"]) ?? .auto
             let deliveryMode = try optionalInteractionDeliveryMode(arguments["delivery"]) ?? .background
             let restoreFocus = optionalBool(arguments["restore_focus"]) ?? (deliveryMode == .direct)
-            try DesktopSessionManager.recordMutation(tool: "type_text")
+            try DesktopSessionManager.recordMutation(tool: "type_text", targetPID: pid)
             let result = try InputInjector.typeText(
                 pid: pid,
                 text: text,
@@ -1244,7 +1294,7 @@ private final class MCPServer {
                 switch resolvedElement {
                 case .directRef(let axElement, let element):
                     virtualCursorPoint = centerPoint(for: element)
-                    try DesktopSessionManager.recordMutation(tool: "set_value")
+                    try DesktopSessionManager.recordMutation(tool: "set_value", targetPID: pid, point: virtualCursorPoint?.cgPoint)
                     result = try UIElementService.setValue(
                         pid: pid,
                         element: axElement,
@@ -1254,7 +1304,7 @@ private final class MCPServer {
                     )
                 case .locator(let windowIndex, let path, let element):
                     virtualCursorPoint = centerPoint(for: element)
-                    try DesktopSessionManager.recordMutation(tool: "set_value")
+                    try DesktopSessionManager.recordMutation(tool: "set_value", targetPID: pid, point: virtualCursorPoint?.cgPoint)
                     result = try UIElementService.setValue(
                         pid: pid,
                         windowIndex: windowIndex,
@@ -1267,7 +1317,7 @@ private final class MCPServer {
                 let windowIndex = try requiredInt(arguments, key: "windowIndex")
                 let path = try optionalIntArray(arguments["path"]) ?? []
                 appNameForOverlay = NSRunningApplication(processIdentifier: pid)?.localizedName
-                try DesktopSessionManager.recordMutation(tool: "set_value")
+                try DesktopSessionManager.recordMutation(tool: "set_value", targetPID: pid)
                 result = try UIElementService.setValue(
                     pid: pid,
                     windowIndex: windowIndex,
@@ -1346,7 +1396,7 @@ private final class MCPServer {
                 overlayPoint = centerPoint(for: element)
             }
 
-            try DesktopSessionManager.recordMutation(tool: "perform_action")
+            try DesktopSessionManager.recordMutation(tool: "perform_action", targetPID: resolved.pid, point: overlayPoint?.cgPoint)
             let actionResult: String
             switch resolvedEl {
             case .directRef(let axElement, _):
@@ -1382,7 +1432,7 @@ private final class MCPServer {
             let fromY = try requiredDouble(arguments, keys: ["fromY", "from_y"])
             let toX = try requiredDouble(arguments, keys: ["toX", "to_x"])
             let toY = try requiredDouble(arguments, keys: ["toY", "to_y"])
-            try DesktopSessionManager.recordMutation(tool: "drag")
+            try DesktopSessionManager.recordMutation(tool: "drag", targetPID: resolved.pid, point: CGPoint(x: fromX, y: fromY))
             let cursorStyle = VirtualCursor.currentConfig().style
             OverlayCursorController.shared.animate(
                 to: CGPoint(x: fromX, y: fromY),
@@ -1452,7 +1502,7 @@ private final class MCPServer {
             let windowIndex = try requiredInt(arguments, key: "windowIndex")
             let path = try optionalIntArray(arguments["path"]) ?? []
             let action = optionalString(arguments["action"])
-            try DesktopSessionManager.recordMutation(tool: "press_element")
+            try DesktopSessionManager.recordMutation(tool: "press_element", targetPID: pid)
             let result = try UIElementService.pressElement(
                 pid: pid,
                 windowIndex: windowIndex,
@@ -1853,7 +1903,7 @@ private final class MCPServer {
             return nil
         }
         guard let style = VirtualCursorStyle(rawValue: raw) else {
-            throw ToolCallError.invalidArguments("style must be 'crosshair', 'secondCursor', or 'ghostArrow'.")
+            throw ToolCallError.invalidArguments("style must be 'glassPointer', 'ghostArrow', 'secondCursor', or 'crosshair'.")
         }
         return style
     }
