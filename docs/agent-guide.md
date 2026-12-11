@@ -102,6 +102,25 @@ Expected behavior:
 - It should not float above unrelated covering windows.
 - It hides when the desktop session is stopped or released.
 
+## Background Browsers (Chrome, Edge, Brave)
+
+Chromium-based browsers ignore synthetic mouse and wheel events while they are not the
+active app, and they stop painting a window that another of their own windows covers.
+Computer Use works around this so agents never have to bring the browser to the front:
+
+- `capture_window` and `get_app_state` raise a covered window inside the browser with
+  AXRaise, which does not activate the app, and wait for it to repaint (`raise`, default on).
+- `get_app_state` describes only the frontmost window, or `window_id`; pass `all_windows`
+  for every window.
+- Before any input, the window this agent claimed with `acquire_desktop` becomes the
+  browser's main window (AXRaise + AXMain, still no activation), so keys land in it.
+- `scroll` in a background browser goes out as arrow / Page Up / Page Down keys.
+- A coordinate `click` in a background browser runs through the browser's AppleScript
+  `execute javascript` on the element under the point (pointer, mouse and click events,
+  plus focus). This needs View > Developer > Allow JavaScript from Apple Events. When it
+  is off, the click falls back to event injection, which the page will not receive.
+  The page sees `isTrusted: false` events; a few sites ignore those.
+
 ## Multiple Agents
 
 Every MCP client runs its own Computer Use server process. Each process is one agent with its own name, its own cursor color and its own claims.

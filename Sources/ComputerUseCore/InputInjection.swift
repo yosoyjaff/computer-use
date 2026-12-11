@@ -79,6 +79,9 @@ public struct ClickResult: Codable {
     public let cursorBefore: CursorPosition
     public let cursorAfter: CursorPosition
     public let cursorMoved: Bool
+    /// Set when the click went into a background Chromium tab through AppleScript
+    /// (see ChromiumScriptClick): the page element that received it.
+    public var scriptedElement: String? = nil
 
     public init(
         pid: Int32,
@@ -290,6 +293,32 @@ public enum InputInjector {
         let cursorBefore = CursorPosition(NSEvent.mouseLocation)
         let source = try makeEventSource()
         let targetWindow = windowID(for: pid, at: point.cgPoint)
+        // A background Chromium browser drops synthetic mouse events; click the page
+        // through the browser's AppleScript instead, which never activates it.
+        if ProcessInfo.processInfo.environment["CU_DEBUG_SCRIPT_CLICK"] != nil {
+            FileHandle.standardError.write("click: front=\(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1) chromium=\(isChromiumBrowser(app)) window=\(String(describing: windowID(for: pid, at: point.cgPoint, exact: true)))\n".data(using: .utf8)!)
+        }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid,
+           isChromiumBrowser(app),
+           let windowID = windowID(for: pid, at: point.cgPoint, exact: true),
+           let scripted = ChromiumScriptClick.click(
+               app: app, windowID: windowID, at: point.cgPoint, button: button, clickCount: clickCount
+           ) {
+            Thread.sleep(forTimeInterval: settleDelay)
+            var result = ClickResult(
+                pid: pid,
+                appName: app.localizedName,
+                point: point,
+                mouseButton: button,
+                clickCount: clickCount,
+                cursorBefore: cursorBefore,
+                cursorAfter: cursorBefore,
+                cursorMoved: false
+            )
+            result.scriptedElement = scripted.element
+            return result
+        }
+
         let focusGuard = preserveFocus ? FocusGuard(targetPID: pid) : nil
 
         for index in 0..<clickCount {

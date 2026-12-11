@@ -1,6 +1,6 @@
 {
   "name": "computer-use",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Operate real desktop apps on macOS, Linux and Windows through accessibility, screenshots and input.",
   "author": {
     "name": "yosoyjaff"

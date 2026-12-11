@@ -1167,6 +1167,7 @@ private final class MCPServer {
                 pid: pid,
                 appIdent: appIdentForCompat,
                 actionSummary: "Click at (\(result.point.x), \(result.point.y)) using \(mouseButton.rawValue) x\(clickCount)."
+                    + (result.scriptedElement.map { " Delivered to the background browser tab through AppleScript, on \($0)." } ?? "")
             )
         case "scroll":
             let pid: Int32
