@@ -99,7 +99,12 @@ public enum DesktopSessionManager {
     }
 
     private static let lock = NSLock()
-    private static var state: State?
+    /// One session per agent: subagents of one MCP client share this process.
+    private static var states: [String: State] = [:]
+    private static var state: State? {
+        get { states[AgentIdentity.name] }
+        set { states[AgentIdentity.name] = newValue }
+    }
 
     public static func acquire(
         mode: DesktopSessionMode = .shared,

@@ -2,21 +2,32 @@ import AppKit
 import Darwin
 import Foundation
 
-/// Identity of this Computer Use server process. Each MCP client (agent) runs its
-/// own server process, so one process == one agent.
+/// Identity of the agent a tool call acts for. Usually each MCP client runs its own
+/// server process, but subagents of one client share it, so a call may name its agent
+/// (`agent` argument); otherwise the name given to the last acquire_desktop is used.
 public enum AgentIdentity {
     private static let lock = NSLock()
     private static var overrideName: String?
+    private static var callName: String?
 
     public static var name: String {
         lock.lock()
         defer { lock.unlock() }
+        if let callName { return callName }
         if let overrideName { return overrideName }
         if let env = ProcessInfo.processInfo.environment["COMPUTER_USE_AGENT"],
            !env.trimmingCharacters(in: .whitespaces).isEmpty {
             return env
         }
         return "agent-\(getpid())"
+    }
+
+    /// Sets the agent for the tool call being handled (nil to clear when it ends).
+    public static func setCallName(_ name: String?) {
+        lock.lock()
+        defer { lock.unlock() }
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        callName = (trimmed?.isEmpty ?? true) ? nil : trimmed
     }
 
     public static func setName(_ name: String?) {
@@ -77,6 +88,9 @@ public enum WindowClaims {
         defer { lock.unlock() }
 
         let path = claimURL(targetPID: targetPID, windowID: windowID).path
+        if owned[path] != nil, let current = recordAt(path), current.agent != AgentIdentity.name {
+            throw conflict(current, action: "claim it")
+        }
         if owned[path] == nil {
             if let other = foreignClaimLocked(targetPID: targetPID, windowID: windowID) {
                 throw conflict(other, action: "claim it")
@@ -124,15 +138,23 @@ public enum WindowClaims {
         return publicClaim(record)
     }
 
+    /// Releases every claim of the current agent (other agents sharing this process keep theirs).
     public static func releaseAll() {
         lock.lock()
         defer { lock.unlock() }
+        let me = AgentIdentity.name
         for (path, fd) in owned {
+            if let record = recordAt(path), record.agent != me { continue }
             unlink(path)
             flock(fd, LOCK_UN)
             close(fd)
+            owned[path] = nil
         }
-        owned.removeAll()
+    }
+
+    private static func recordAt(_ path: String) -> Record? {
+        guard let data = FileManager.default.contents(atPath: path) else { return nil }
+        return try? JSONDecoder().decode(Record.self, from: data)
     }
 
     // MARK: - Enforcement
@@ -177,7 +199,8 @@ public enum WindowClaims {
     private static func foreignClaimLocked(targetPID: pid_t, windowID: CGWindowID?) -> Record? {
         let me = getpid()
         return liveRecordsLocked().first { record in
-            guard record.serverPID != me, record.targetPID == targetPID else { return false }
+            let mine = record.serverPID == me && record.agent == AgentIdentity.name
+            guard !mine, record.targetPID == targetPID else { return false }
             if record.windowID == nil { return true } // whole app claimed
             return windowID != nil && record.windowID == windowID
         }
@@ -238,7 +261,7 @@ public enum WindowClaims {
             windowID: record.windowID,
             windowTitle: record.windowTitle,
             claimedAt: record.claimedAt,
-            ownedByThisAgent: record.serverPID == getpid()
+            ownedByThisAgent: record.serverPID == getpid() && record.agent == AgentIdentity.name
         )
     }
 

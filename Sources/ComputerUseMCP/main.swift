@@ -88,7 +88,16 @@ struct ComputerUseMCP {
 private final class MCPServer {
     private let transport = StdioTransport()
     private var cancelledRequestIDs: Set<String> = []
-    private let session = AppStateSession()
+    /// Element snapshots per agent, so one agent's element_index never resolves
+    /// against another agent's get_app_state.
+    private var sessions: [String: AppStateSession] = [:]
+    private var session: AppStateSession {
+        let name = AgentIdentity.name
+        if let existing = sessions[name] { return existing }
+        let created = AppStateSession()
+        sessions[name] = created
+        return created
+    }
 
     private static let tools: [[String: Any]] = [
         [
@@ -693,6 +702,24 @@ private final class MCPServer {
         ]
     ]
 
+    /// Every tool accepts `agent`: several agents (for example subagents of one client)
+    /// can share this server and still keep their own session, window claims, cursor
+    /// and element snapshots.
+    static let toolsWithAgent: [[String: Any]] = tools.map { tool in
+        var tool = tool
+        guard var schema = tool["inputSchema"] as? [String: Any] else { return tool }
+        var properties = schema["properties"] as? [String: Any] ?? [:]
+        if properties["agent"] == nil {
+            properties["agent"] = [
+                "type": "string",
+                "description": "Name of the agent making this call, as given to acquire_desktop. Pass it on every call when several agents share this server, so each keeps its own window, cursor and snapshot."
+            ]
+        }
+        schema["properties"] = properties
+        tool["inputSchema"] = schema
+        return tool
+    }
+
     func run() async throws {
         while let body = try transport.readMessage() {
             guard !body.isEmpty else {
@@ -749,7 +776,7 @@ private final class MCPServer {
             }
             return nil
         case "tools/list":
-            return makeResult(id: id, result: ["tools": Self.tools])
+            return makeResult(id: id, result: ["tools": Self.toolsWithAgent])
         case "tools/call":
             guard id != nil else {
                 return nil
@@ -796,6 +823,8 @@ private final class MCPServer {
         }
 
         let arguments = params["arguments"] as? [String: Any] ?? [:]
+        AgentIdentity.setCallName(optionalString(arguments["agent"]))
+        defer { AgentIdentity.setCallName(nil) }
 
         // Lazy-init NSApplication on first tool call (not at startup, to avoid blocking MCP handshake)
         AppBootstrap.ensureInitialized()

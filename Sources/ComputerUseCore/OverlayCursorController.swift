@@ -16,7 +16,22 @@ public struct DesktopOverlayRuntimeStatus: Codable {
 /// Same-process live desktop cursor overlay. Modeled after mac-computer-use's OverlayCursorController.
 /// All public methods dispatch to main thread internally — safe to call from any thread.
 public final class OverlayCursorController {
-    public static let shared = OverlayCursorController()
+    private static let instancesLock = NSLock()
+    private static var instances: [String: OverlayCursorController] = [:]
+
+    /// The cursor of the agent the current tool call acts for; each agent gets its own
+    /// overlay window, color and label.
+    public static var shared: OverlayCursorController {
+        let name = AgentIdentity.name
+        instancesLock.lock()
+        defer { instancesLock.unlock() }
+        if let existing = instances[name] { return existing }
+        let controller = OverlayCursorController(agentName: name)
+        instances[name] = controller
+        return controller
+    }
+
+    private let agentName: String
 
     private struct WindowDescriptor {
         let id: CGWindowID
@@ -52,7 +67,9 @@ public final class OverlayCursorController {
     private var agentLabel: String?
     private var appearanceCheckedAt: Date = .distantPast
 
-    private init() {}
+    private init(agentName: String) {
+        self.agentName = agentName
+    }
 
     // MARK: - Public API
 
@@ -178,7 +195,7 @@ public final class OverlayCursorController {
     private func refreshAppearanceIfStale() {
         guard Date().timeIntervalSince(appearanceCheckedAt) > 3 else { return }
         appearanceCheckedAt = Date()
-        let name = AgentIdentity.name
+        let name = agentName
         let others = WindowClaims.liveAgentNames().subtracting([name])
         let named = ProcessInfo.processInfo.environment["COMPUTER_USE_AGENT"] != nil || !name.hasPrefix("agent-")
         agentHue = (!others.isEmpty || named) ? AgentIdentity.hue(for: name) : nil

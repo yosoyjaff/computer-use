@@ -123,6 +123,13 @@ Computer Use works around this so agents never have to bring the browser to the 
 
 ## Multiple Agents
 
+Subagents of one client (for example several Claude Code subagents) share one server
+process. Give each its own name in `acquire_desktop` and pass that same `agent` on every
+later call: the session, window claims, virtual cursor and `get_app_state` element indices
+are kept per agent, so two agents can work in two windows of the same app at once.
+Without `agent`, a call acts for the name given to the last `acquire_desktop`.
+
+
 Every MCP client runs its own Computer Use server process. Each process is one agent with its own name, its own cursor color and its own claims.
 
 1. Give each agent its own window. In browsers and editors, open a new window first (for example `press_key(app="Safari", key="super+n")`). If two agents use different apps, each claims its own app.
