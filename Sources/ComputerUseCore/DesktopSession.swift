@@ -160,7 +160,7 @@ public enum DesktopSessionManager {
             // the same app covers, raise it inside the app (AXRaise, no activation, no focus
             // change) so clicks, keys and text land in it and it keeps painting.
             if let ownWindow = WindowClaims.ownClaimedWindow(targetPID: targetPID) {
-                WindowRaise.raiseIfCovered(pid: targetPID, windowID: ownWindow, settle: 0.6)
+                WindowRaise.makeMainWindow(pid: targetPID, windowID: ownWindow)
             }
             try WindowClaims.requireAccess(targetPID: targetPID, at: point, tool: tool)
         }

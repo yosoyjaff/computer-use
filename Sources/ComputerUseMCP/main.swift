@@ -759,7 +759,11 @@ private final class MCPServer {
                 let result = try await handleToolCall(request)
                 return makeResult(id: id, result: result)
             } catch {
-                let codexError = CodexCompat.mapErrorToCodexStyle(error)
+                var codexError = CodexCompat.mapErrorToCodexStyle(error)
+                let detail = error.localizedDescription
+                if codexError != detail, !codexError.contains(detail) {
+                    codexError += " (\(detail))"
+                }
                 return makeResult(
                     id: id,
                     result: [

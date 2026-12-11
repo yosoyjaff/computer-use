@@ -73,4 +73,21 @@ public enum WindowRaise {
         if settle > 0 { Thread.sleep(forTimeInterval: settle) }
         return true
     }
+
+    /// Makes `windowID` the app's front and main window (AXRaise + AXMain), without
+    /// activating the app, so keys posted to the app land in it. Returns true when it
+    /// had to change anything; settles only in that case.
+    @discardableResult
+    public static func makeMainWindow(pid: pid_t, windowID: CGWindowID, settle: TimeInterval = 0.6) -> Bool {
+        guard let target = axWindow(pid: pid, windowID: windowID) else { return false }
+        let covered = isCoveredBySameApp(pid: pid, windowID: windowID)
+        var isMain: AnyObject?
+        let alreadyMain = AXUIElementCopyAttributeValue(target.element, kAXMainAttribute as CFString, &isMain) == .success
+            && (isMain as? Bool) == true
+        guard covered || !alreadyMain else { return false }
+        AXUIElementPerformAction(target.element, kAXRaiseAction as CFString)
+        AXUIElementSetAttributeValue(target.element, kAXMainAttribute as CFString, kCFBooleanTrue)
+        if settle > 0 { Thread.sleep(forTimeInterval: settle) }
+        return true
+    }
 }

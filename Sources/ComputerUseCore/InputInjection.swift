@@ -543,6 +543,39 @@ public enum InputInjector {
             )
         }
 
+        // Chromium drops wheel events posted to it while it is not the active app, but it
+        // does take keys: scroll a background browser with arrow / page keys instead.
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid,
+           isChromiumBrowser(app),
+           direction == .up || direction == .down {
+            let pages = amount / 10
+            let lines = amount % 10
+            let pageKey: CGKeyCode = direction == .down ? 0x79 : 0x74   // Page Down / Page Up
+            let lineKey: CGKeyCode = direction == .down ? 0x7D : 0x7E   // Down / Up arrow
+            for (key, count) in [(pageKey, pages), (lineKey, lines * 3)] where count > 0 {
+                for _ in 0..<count {
+                    for isDown in [true, false] {
+                        guard let keyEvent = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: isDown) else {
+                            throw ComputerUseCoreError.eventCreationFailed("scroll key event")
+                        }
+                        keyEvent.postToPid(pid)
+                        Thread.sleep(forTimeInterval: 0.012)
+                    }
+                }
+            }
+            Thread.sleep(forTimeInterval: settleDelay)
+            return ScrollResult(
+                pid: pid,
+                appName: app.localizedName,
+                direction: direction,
+                amount: amount,
+                deltaX: Int32(amount) * unitDelta.deltaX,
+                deltaY: Int32(amount) * unitDelta.deltaY,
+                strategy: .eventInjection,
+                targetPoint: renderedTargetPoint
+            )
+        }
+
         for _ in 0..<amount {
             guard let scrollEvent = CGEvent(
                 scrollWheelEvent2Source: source,
@@ -575,6 +608,15 @@ public enum InputInjector {
             strategy: .eventInjection,
             targetPoint: renderedTargetPoint
         )
+    }
+
+    static func isChromiumBrowser(_ app: NSRunningApplication) -> Bool {
+        let chromium: Set<String> = [
+            "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.dev", "com.google.Chrome.canary",
+            "org.chromium.Chromium", "com.brave.Browser", "com.microsoft.edgemac", "com.vivaldi.Vivaldi",
+            "com.operasoftware.Opera", "company.thebrowser.Browser"
+        ]
+        return app.bundleIdentifier.map(chromium.contains) ?? false
     }
 
     private static func makeEventSource() throws -> CGEventSource {

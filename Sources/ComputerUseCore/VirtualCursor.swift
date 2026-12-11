@@ -542,9 +542,11 @@ public enum VirtualCursor {
         let canvasRect = CGRect(x: 0, y: 0, width: canvasWidth, height: canvasHeight)
         context.interpolationQuality = .high
         context.setAllowsAntialiasing(true)
+        // Draw the screenshot in Core Graphics' native bottom-left space first; flipping
+        // before drawing renders it upside down. Then flip so marks use top-left coordinates.
+        context.draw(baseImage, in: canvasRect)
         context.translateBy(x: 0, y: CGFloat(canvasHeight))
         context.scaleBy(x: 1, y: -1)
-        context.draw(baseImage, in: canvasRect)
 
         let drawMarks = marks.map {
             VirtualCursorDrawMark(
