@@ -156,6 +156,12 @@ public enum KeyInjector {
         "forwarddelete": 0x75, "Delete": 0x75,
         "escape": 0x35, "Escape": 0x35, "esc": 0x35,
 
+        // Punctuation by name (xdotool / Codex style)
+        "slash": 0x2C, "backslash": 0x2A, "comma": 0x2B, "period": 0x2F,
+        "semicolon": 0x29, "apostrophe": 0x27, "quote": 0x27, "grave": 0x32,
+        "minus": 0x1B, "equal": 0x18, "bracketleft": 0x21, "bracketright": 0x1E,
+        "question": 0x2C,
+
         // Function keys
         "f1": 0x7A, "f2": 0x78, "f3": 0x63, "f4": 0x76,
         "f5": 0x60, "f6": 0x61, "f7": 0x62, "f8": 0x64,

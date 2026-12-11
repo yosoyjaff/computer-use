@@ -163,6 +163,11 @@ public enum WindowClaims {
         return liveRecordsLocked().map(publicClaim)
     }
 
+    /// The single window this agent has claimed in `targetPID`, if any.
+    public static func ownClaimedWindow(targetPID: pid_t) -> CGWindowID? {
+        all().first { $0.ownedByThisAgent && $0.targetPID == targetPID && $0.windowID != nil }?.windowID
+    }
+
     public static func liveAgentNames() -> Set<String> {
         Set(all().map(\.agent))
     }

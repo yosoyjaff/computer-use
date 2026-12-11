@@ -100,6 +100,18 @@ private final class MCPServer {
                     "app": [
                         "type": "string",
                         "description": "App name, bundle identifier, or PID."
+                    ],
+                    "window_id": [
+                        "type": "integer",
+                        "description": "Optional window (windowID from list_windows) to describe and screenshot. If another window of the same app covers it, it is raised inside the app with AXRaise, without activating the app or taking focus, so it repaints."
+                    ],
+                    "all_windows": [
+                        "type": "boolean",
+                        "description": "Describe every window of the app instead of only the frontmost (or window_id). Defaults to false; the full tree can be very large for browsers."
+                    ],
+                    "raise": [
+                        "type": "boolean",
+                        "description": "Raise a covered target window inside its app before the screenshot (no app activation). Defaults to true."
                     ]
                 ],
                 "required": ["app"],
@@ -365,7 +377,7 @@ private final class MCPServer {
         ],
         [
             "name": "capture_window",
-            "description": "Capture a PNG image of a target window via the macOS window capture backend.",
+            "description": "Capture a PNG image of a target window via the macOS window capture backend. Apps like Chrome stop painting a window covered by another of their own windows, so by default a covered window is first raised inside its app with AXRaise (the app is not activated and keeps no focus change) and given a moment to repaint.",
             "inputSchema": [
                 "type": "object",
                 "properties": [
@@ -384,6 +396,10 @@ private final class MCPServer {
                     "prompt": [
                         "type": "boolean",
                         "description": "Prompt for Screen Recording permission if needed."
+                    ],
+                    "raise": [
+                        "type": "boolean",
+                        "description": "Raise the window inside its app (AXRaise, no activation) when another window of the same app covers it, so the capture is not stale. Defaults to true."
                     ]
                 ],
                 "required": ["pid"],
@@ -784,7 +800,12 @@ private final class MCPServer {
         case "get_app_state":
             let appIdent = try requiredString(arguments, key: "app")
             let resolved = try AppResolver.resolve(appIdent)
-            let result = try AppStateService.getAppState(pid: resolved.pid)
+            let result = try AppStateService.getAppState(
+                pid: resolved.pid,
+                windowID: optionalUInt32(arguments["window_id"]),
+                allWindows: optionalBool(arguments["all_windows"]) ?? false,
+                raiseIfCovered: optionalBool(arguments["raise"]) ?? true
+            )
             session.store(result.snapshot, elementRefs: result.elementRefs)
             let guidance = AppGuidance.guidance(
                 bundleIdentifier: result.snapshot.bundleIdentifier,
@@ -1234,10 +1255,11 @@ private final class MCPServer {
                 pid: pid,
                 windowID: windowID,
                 scale: scale,
-                promptForScreenRecording: shouldPrompt
+                promptForScreenRecording: shouldPrompt,
+                raiseIfCovered: optionalBool(arguments["raise"]) ?? true
             )
             let summary = """
-            Captured window \(capture.metadata.window.windowID) from \(capture.metadata.window.appName ?? "unknown") as PNG.
+            \(capture.metadata.raisedWithoutActivating ? "Raised the covered window inside its app (no activation) before capturing.\n" : "")Captured window \(capture.metadata.window.windowID) from \(capture.metadata.window.appName ?? "unknown") as PNG.
             Size: \(capture.metadata.pixelWidth)x\(capture.metadata.pixelHeight), backend: \(capture.metadata.captureBackend), virtual cursor: \(capture.metadata.virtualCursorApplied ? "overlayed" : "off")
             """
             return try makeImageToolResult(capture: capture, summary: summary)

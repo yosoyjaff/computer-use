@@ -117,7 +117,10 @@ public enum AppStateService {
     public static func getAppState(
         pid: pid_t,
         includeScreenshot: Bool = true,
-        screenshotScale: Double = 0.5
+        screenshotScale: Double = 0.5,
+        windowID: UInt32? = nil,
+        allWindows: Bool = false,
+        raiseIfCovered: Bool = true
     ) throws -> AppStateResult {
         guard AXIsProcessTrusted() else {
             throw ComputerUseCoreError.missingAccessibilityPermission
@@ -137,6 +140,23 @@ public enum AppStateService {
             if let focused = elementAttribute(kAXFocusedWindowAttribute as CFString, of: appElement) {
                 windowTargets = [(0, focused)]
             }
+        }
+
+        // Codex-style: describe one window (the requested one, else the frontmost) instead of
+        // every window of the app, which for browsers produced tens of thousands of tokens.
+        var screenshotWindowID: UInt32? = windowID
+        var raisedWindow = false
+        if let windowID {
+            guard let match = windowTargets.first(where: { WindowRaise.windowID(of: $0.element) == windowID }) else {
+                throw ComputerUseCoreError.windowNotFound(pid: pid, windowID: windowID)
+            }
+            windowTargets = [match]
+            if raiseIfCovered {
+                raisedWindow = WindowRaise.raiseIfCovered(pid: pid, windowID: windowID)
+            }
+        } else if !allWindows, let first = windowTargets.first {
+            windowTargets = [first]
+            screenshotWindowID = WindowRaise.windowID(of: first.element)
         }
 
         var primaryWindowTitle: String?
@@ -203,8 +223,11 @@ public enum AppStateService {
         if includeScreenshot {
             screenshot = try? WindowCapture.captureWindow(
                 pid: pid,
-                scale: screenshotScale
+                windowID: screenshotWindowID,
+                scale: screenshotScale,
+                raiseIfCovered: raiseIfCovered && !raisedWindow
             )
+            if raisedWindow { screenshot?.metadata.raisedWithoutActivating = true }
         }
 
         return AppStateResult(

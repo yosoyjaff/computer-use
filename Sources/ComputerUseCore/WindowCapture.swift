@@ -74,6 +74,8 @@ public struct CapturedWindowMetadata: Codable {
     public let captureBackend: String
     public let virtualCursorApplied: Bool
     public let virtualCursorMarkCount: Int
+    /// True when the window was raised inside its app (AXRaise, app not activated) before capture.
+    public var raisedWithoutActivating: Bool = false
 
     public init(
         window: ShareableWindowInfo,
@@ -99,7 +101,7 @@ public struct CapturedWindowMetadata: Codable {
 }
 
 public struct CapturedWindowImage {
-    public let metadata: CapturedWindowMetadata
+    public var metadata: CapturedWindowMetadata
     public let pngData: Data
 
     public init(metadata: CapturedWindowMetadata, pngData: Data) {
@@ -156,7 +158,8 @@ public enum WindowCapture {
         pid: Int32,
         windowID: UInt32? = nil,
         scale: Double = 1.0,
-        promptForScreenRecording: Bool = false
+        promptForScreenRecording: Bool = false,
+        raiseIfCovered: Bool = false
     ) throws -> CapturedWindowImage {
         guard scale > 0 else {
             throw ComputerUseCoreError.invalidArgument("capture_window scale must be greater than 0.")
@@ -180,6 +183,9 @@ public enum WindowCapture {
         ) else {
             throw ComputerUseCoreError.windowNotFound(pid: pid, windowID: windowID)
         }
+
+        let raised = raiseIfCovered
+            && WindowRaise.raiseIfCovered(pid: pid, windowID: targetWindow.windowID)
 
         let captureAttempt = try captureImage(for: targetWindow)
         let rawImage = captureAttempt.image
@@ -207,9 +213,13 @@ public enum WindowCapture {
             virtualCursorApplied: false,
             virtualCursorMarkCount: 0
         )
+        var finalMetadata = metadata
+        finalMetadata.raisedWithoutActivating = raised
 
-        let capture = CapturedWindowImage(metadata: metadata, pngData: pngData)
-        return try VirtualCursor.annotate(capture)
+        let capture = CapturedWindowImage(metadata: finalMetadata, pngData: pngData)
+        var annotated = try VirtualCursor.annotate(capture)
+        annotated.metadata.raisedWithoutActivating = raised
+        return annotated
     }
 
     private static func preferredWindow(

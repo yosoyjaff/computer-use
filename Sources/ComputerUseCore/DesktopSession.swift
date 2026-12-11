@@ -156,6 +156,12 @@ public enum DesktopSessionManager {
         point: CGPoint? = nil
     ) throws {
         if let targetPID {
+            // Codex-style background work: when this agent owns a window that another window of
+            // the same app covers, raise it inside the app (AXRaise, no activation, no focus
+            // change) so clicks, keys and text land in it and it keeps painting.
+            if let ownWindow = WindowClaims.ownClaimedWindow(targetPID: targetPID) {
+                WindowRaise.raiseIfCovered(pid: targetPID, windowID: ownWindow, settle: 0.6)
+            }
             try WindowClaims.requireAccess(targetPID: targetPID, at: point, tool: tool)
         }
 
